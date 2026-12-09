@@ -4,18 +4,27 @@ import type { VisualAppInfo } from '../types';
  * Formats a byte count into a human-readable string.
  */
 export function formatBytes(bytes: number): string {
-  if (!bytes || bytes <= 0) return '0 B';
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
   const k = 1024;
   const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
+  const i = Math.max(0, Math.min(sizes.length - 1, Math.floor(Math.log(bytes) / Math.log(k))));
   return `${(bytes / Math.pow(k, i)).toFixed(i === 0 ? 0 : 1)} ${sizes[i]}`;
 }
 
 /**
  * Formats transfer rate in bytes per second.
  */
-export function formatSpeed(bytesPerSec: number): string {
-  return `${formatBytes(bytesPerSec)}/s`;
+export function formatSpeed(bytesPerSec: number, unit: 'bytes' | 'bits' = 'bytes'): string {
+  if (unit === 'bytes') return `${formatBytes(bytesPerSec)}/s`;
+  if (!Number.isFinite(bytesPerSec) || bytesPerSec <= 0) return '0 bit/s';
+  const units = ['bit/s', 'kbit/s', 'Mbit/s', 'Gbit/s', 'Tbit/s'];
+  let value = bytesPerSec * 8;
+  let i = 0;
+  while (value >= 1000 && i < units.length - 1) {
+    value /= 1000;
+    i++;
+  }
+  return `${value.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
 }
 
 /**

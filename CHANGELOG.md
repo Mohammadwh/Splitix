@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Switch live transfer speeds between bytes/s and decimal bits/s in the traffic panel. Cumulative totals stay in bytes; switching the display does not change proxy or routing settings.
+
 ## 0.3.0
 
 - Added a userspace sing-box backend for WireGuard, OpenVPN, OpenConnect, Hysteria2, TUIC and Shadowsocks, alongside Xray.

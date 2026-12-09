@@ -34,6 +34,7 @@ const ZERO_TRAFFIC: TrafficStats = {
 export const LiveTrafficStats: React.FC<LiveTrafficStatsProps> = React.memo(
   ({ isActive = true, mode = 'tun', connected = false }) => {
     const [traffic, setTraffic] = useState<TrafficStats>(ZERO_TRAFFIC);
+    const [rateUnit, setRateUnit] = useState<'bytes' | 'bits'>('bytes');
     const prevTunRef = useRef<{ proxy: number; direct: number; ts: number } | null>(null);
     const isUpstream = mode === 'upstream';
 
@@ -95,9 +96,17 @@ export const LiveTrafficStats: React.FC<LiveTrafficStatsProps> = React.memo(
 
     return (
       <div className="space-y-2 pt-1">
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 block px-1">
-          {isUpstream ? 'TUN interface throughput' : 'Data Usage & Speed'}
-        </span>
+        <div className="flex items-center justify-between px-1">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+            {isUpstream ? 'TUN interface throughput' : 'Data Usage & Speed'}
+          </span>
+          <button type="button" className="text-xs font-mono text-zinc-300 hover:text-white"
+            aria-label="Show speeds in bits per second" aria-pressed={rateUnit === 'bits'}
+            title="Switch between bytes and bits per second"
+            onClick={() => setRateUnit(unit => unit === 'bytes' ? 'bits' : 'bytes')}>
+            {rateUnit === 'bits' ? 'bit/s' : 'B/s'}
+          </button>
+        </div>
 
         <div className="grid grid-cols-2 gap-3">
           {/* Primary Counter */}
@@ -111,7 +120,7 @@ export const LiveTrafficStats: React.FC<LiveTrafficStatsProps> = React.memo(
                 {formatBytes(traffic.totalDownload)}
               </div>
               <div className="text-[11px] font-mono text-zinc-300 font-medium mt-0.5">
-                {formatSpeed(traffic.downloadSpeed)}
+                {formatSpeed(traffic.downloadSpeed, rateUnit)}
               </div>
             </div>
           </div>
@@ -127,7 +136,7 @@ export const LiveTrafficStats: React.FC<LiveTrafficStatsProps> = React.memo(
                 {formatBytes(traffic.totalUpload)}
               </div>
               <div className="text-[11px] font-mono text-zinc-400 font-medium mt-0.5">
-                {formatSpeed(traffic.uploadSpeed)}
+                {formatSpeed(traffic.uploadSpeed, rateUnit)}
               </div>
             </div>
           </div>
