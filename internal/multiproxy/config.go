@@ -24,6 +24,7 @@ func BuildConfig(raw string, socks, httpPort int, dns, statsAddr, secret string)
 		return nil, e
 	}
 	t := str(m, "type")
+	prepareOVPNAuthRetry(m)
 	resolvers := stringList(m["splitix_dns"])
 	delete(m, "splitix_dns")
 	if len(resolvers) > 0 {
@@ -51,6 +52,10 @@ func BuildConfig(raw string, socks, httpPort int, dns, statsAddr, secret string)
 			{"type": "http", "tag": "local-http", "listen": "127.0.0.1", "listen_port": httpPort},
 		},
 		"route": route,
+	}
+	if t == "openvpn-client" {
+		// In-memory control-plane events only; Manager never persists raw logs.
+		cfg["log"] = map[string]any{"disabled": false, "level": "info", "timestamp": false}
 	}
 	dnsServers := []map[string]any{{"type": "local", "tag": "bootstrap"}}
 	dnsCfg := map[string]any{"final": "bootstrap"}

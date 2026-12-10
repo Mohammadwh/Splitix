@@ -137,6 +137,7 @@ func (a *AppService) Connect(profileID string, mode string) error {
 		}
 	}
 
+	privateVPN := native && multiproxy.IsPrivateOpenVPN(profile.OutboundJSON)
 	var healthHost string
 	var healthPort int
 	if mode == "upstream" {
@@ -149,7 +150,7 @@ func (a *AppService) Connect(profileID string, mode string) error {
 		}
 		if runtime.GOOS == "linux" {
 			healthHost, healthPort = probe.ResolvedIP, upPort
-			if err := a.requireHealthyProxy(healthHost, healthPort, "before TUN"); err != nil {
+			if err := a.requireConnectionHealth(healthHost, healthPort, "before TUN", privateVPN); err != nil {
 				return err
 			}
 		}
@@ -211,13 +212,12 @@ func (a *AppService) Connect(profileID string, mode string) error {
 			_ = a.tunMgr.Stop()
 			if runtime.GOOS == "linux" {
 				healthHost, healthPort = "127.0.0.1", settings.HttpPort
-				a.log("Checking HTTPS through local HTTP proxy...")
 				ctx, cancel := context.WithTimeout(context.Background(), 24*time.Second)
-				err := tun.CheckHTTPProxyInternet(ctx, "127.0.0.1", settings.HttpPort)
+				err := a.checkConnectionHealth(ctx, mode, healthHost, healthPort, privateVPN)
 				cancel()
 				if err != nil {
 					_ = a.stopLocalEngines()
-					return fmt.Errorf("HTTP proxy health check: %w", err)
+					return fmt.Errorf("connection health check: %w", err)
 				}
 			}
 			if mode == "system_proxy" {
@@ -235,7 +235,7 @@ func (a *AppService) Connect(profileID string, mode string) error {
 		case "tun":
 			if runtime.GOOS == "linux" {
 				healthHost, healthPort = "127.0.0.1", settings.SocksPort
-				if err := a.requireHealthyProxy(healthHost, healthPort, "before TUN"); err != nil {
+				if err := a.requireConnectionHealth(healthHost, healthPort, "before TUN", privateVPN); err != nil {
 					_ = a.stopLocalEngines()
 					return err
 				}
@@ -259,7 +259,7 @@ func (a *AppService) Connect(profileID string, mode string) error {
 		case "core":
 			if native {
 				healthHost, healthPort = "127.0.0.1", settings.SocksPort
-				if err := a.requireHealthyProxy(healthHost, healthPort, "native core"); err != nil {
+				if err := a.requireConnectionHealth(healthHost, healthPort, "native core", privateVPN); err != nil {
 					_ = a.stopLocalEngines()
 					return err
 				}
@@ -271,7 +271,7 @@ func (a *AppService) Connect(profileID string, mode string) error {
 	}
 
 	if runtime.GOOS == "linux" && isTunMode(mode) {
-		if err := a.requireHealthyProxy(healthHost, healthPort, "after TUN"); err != nil {
+		if err := a.requireConnectionHealth(healthHost, healthPort, "after TUN", privateVPN); err != nil {
 			stopErr := a.tunMgr.Stop()
 			_ = a.stopLocalEngines()
 			if stopErr != nil {
@@ -282,6 +282,9 @@ func (a *AppService) Connect(profileID string, mode string) error {
 		}
 	}
 
+	if privateVPN {
+		a.log("OpenVPN tunnel established; public Internet access is not required.")
+	}
 	a.connected = true
 	a.nativeSession = native
 	a.activeProfileID = profileID
@@ -294,7 +297,7 @@ func (a *AppService) Connect(profileID string, mode string) error {
 	if isTunMode(mode) || (runtime.GOOS == "linux" && (isProxyMode(mode) || native)) {
 		a.watchCtx, a.watchCancel = context.WithCancel(context.Background())
 		if runtime.GOOS == "linux" {
-			go a.monitorProxyHealth(a.watchCtx, mode, healthHost, healthPort)
+			go a.monitorProxyHealth(a.watchCtx, mode, healthHost, healthPort, privateVPN)
 		} else {
 			go a.startNetworkWatcher(a.watchCtx, profileID)
 		}

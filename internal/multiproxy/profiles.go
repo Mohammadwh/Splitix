@@ -103,7 +103,7 @@ func validateTLS(v any, t string) error {
 	var allowed string
 	switch t {
 	case "openvpn-client":
-		allowed = "server_name server_name_type certificate client_certificate client_key peer_fingerprint remote_certificate_tls remote_certificate_ku remote_certificate_eku version_min version_max certificate_profile cipher groups control_wrap"
+		allowed = "server_name server_name_type certificate client_certificate client_key peer_fingerprint remote_certificate_tls remote_certificate_ku remote_certificate_eku version_min version_max certificate_profile cipher groups control_wrap ns_certificate_type"
 	case "openconnect":
 		allowed = "server_name peer_fingerprint certificate_authority client_certificate client_key client_key_password system_trust_disabled"
 	default:
@@ -152,7 +152,7 @@ func Validate(m map[string]any) error {
 	case "wireguard":
 		allowed = "system address private_key peers mtu"
 	case "openvpn-client":
-		allowed = "system mode server server_port servers remote_random network address peer_address peer_address_ipv6 topology username password tls cipher data_ciphers data_ciphers_fallback auth key_direction mtu ping_interval ping_restart renegotiate_interval renegotiate_disabled explicit_exit_notify mss_fix mss_fix_disabled"
+		allowed = "system mode server server_port servers remote_random network address peer_address peer_address_ipv6 topology username password tls cipher data_ciphers data_ciphers_fallback auth key_direction mtu ping_interval ping_restart renegotiate_interval renegotiate_disabled explicit_exit_notify mss_fix mss_fix_disabled auth_retry ping_restart_disabled renegotiate_bytes renegotiate_packets tls_timeout handshake_window mss_fix_mode fragment replay_window replay_window_time compression compression_lzo allow_compression route_no_pull pull_filters routes route_gateway route_metric redirect_gateway redirect_gateway_flags redirect_private block_ipv6"
 	case "openconnect":
 		allowed = "system server flavor username password auth_group cookie tls no_udp mtu"
 	case "hysteria2":
@@ -234,6 +234,9 @@ func Validate(m map[string]any) error {
 			return errors.New("only TLS OpenVPN profiles are supported")
 		}
 		if err := validateTLS(m["tls"], t); err != nil {
+			return err
+		}
+		if err := validateOVPNCompat(m); err != nil {
 			return err
 		}
 	case "openconnect":
@@ -451,14 +454,18 @@ func ParseLink(line string) (storage.Profile, bool, error) {
 // ParseDocument handles a single native JSON profile or a self-contained VPN
 // document. Returns handled=false for legacy Xray input.
 func ParseDocument(raw string) ([]storage.Profile, bool, error) {
-	s := strings.TrimSpace(raw)
+	s := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(raw), "\ufeff"))
+	s, keyPassphrase, keyImportErr := prepareOVPNKeyImport(s)
+	if keyImportErr != nil {
+		return nil, true, keyImportErr
+	}
 	if len(s) > maxInput {
 		return nil, true, errors.New("configuration exceeds 2 MiB")
 	}
 	var m map[string]any
 	if strings.HasPrefix(s, "{") && json.Unmarshal([]byte(s), &m) == nil {
 		if str(m, "splitix_format") == "openvpn" {
-			o, e := parseOVPN(str(m, "content"), str(m, "username"), str(m, "password"))
+			o, e := parseOVPN(str(m, "content"), str(m, "username"), str(m, "password"), keyPassphrase)
 			if e != nil {
 				return nil, true, e
 			}
@@ -503,8 +510,8 @@ func ParseDocument(raw string) ([]storage.Profile, bool, error) {
 		return []storage.Profile{p}, true, e
 	}
 	// OVPN profiles can start with comments or the client directive.
-	if strings.Contains(s, "<ca>") || strings.Contains(s, "<tls-crypt>") || strings.HasPrefix(s, "client\n") || strings.Contains(s, "\nremote ") {
-		m, e := parseOVPN(s, "", "")
+	if looksLikeOVPN(s) {
+		m, e := parseOVPN(s, "", "", keyPassphrase)
 		if e != nil {
 			return nil, true, e
 		}
@@ -609,235 +616,6 @@ func parseWG(s string) (map[string]any, error) {
 	return m, nil
 }
 
-func parseOVPN(s, user, pass string) (map[string]any, error) {
-	tls := map[string]any{"remote_certificate_tls": "server", "version_min": "1.2"}
-	m := map[string]any{"type": "openvpn-client", "system": false, "mode": "tls", "tls": tls}
-	var remotes []any
-	network := "udp"
-	needAuth := false
-	direction := ""
-	wrap := map[string]any{}
-	lines := strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n")
-	for i := 0; i < len(lines); i++ {
-		l := strings.TrimSpace(lines[i])
-		if l == "" || strings.HasPrefix(l, "#") || strings.HasPrefix(l, ";") {
-			continue
-		}
-		if strings.HasPrefix(l, "<") && strings.HasSuffix(l, ">") {
-			tag := strings.Trim(l, "<>")
-			var body []string
-			closed := false
-			for i++; i < len(lines); i++ {
-				if strings.TrimSpace(lines[i]) == "</"+tag+">" {
-					closed = true
-					break
-				}
-				body = append(body, lines[i])
-			}
-			if !closed {
-				return nil, errors.New("unclosed OpenVPN inline block")
-			}
-			content := strings.Join(body, "\n") + "\n"
-			switch tag {
-			case "ca":
-				tls["certificate"] = []string{content}
-			case "cert":
-				tls["client_certificate"] = []string{content}
-			case "key":
-				tls["client_key"] = []string{content}
-			case "tls-auth", "tls-crypt", "tls-crypt-v2":
-				if len(wrap) > 0 {
-					return nil, errors.New("multiple OpenVPN control keys")
-				}
-				wrap = map[string]any{"type": strings.ReplaceAll(tag, "-", "_"), "key": []string{content}}
-			case "auth-user-pass":
-				if len(body) < 2 {
-					return nil, errors.New("invalid inline credentials")
-				}
-				if user == "" {
-					user = strings.TrimSpace(body[0])
-					pass = strings.TrimSpace(body[1])
-				}
-				needAuth = true
-			default:
-				return nil, fmt.Errorf("unsupported OpenVPN inline block %q", tag)
-			}
-			continue
-		}
-		f := strings.Fields(l)
-		if len(f) == 0 {
-			continue
-		}
-		k := strings.ToLower(f[0])
-		args := f[1:]
-		v := ""
-		if len(args) > 0 {
-			v = strings.Trim(args[0], "\"'")
-		}
-		seconds := func() (string, error) {
-			n, e := strconv.Atoi(v)
-			if e != nil || n < 0 {
-				return "", errors.New("invalid OpenVPN duration")
-			}
-			return fmt.Sprintf("%ds", n), nil
-		}
-		switch k {
-		case "client", "pull", "nobind", "persist-key", "persist-tun", "auth-nocache", "verb", "mute", "resolv-retry", "connect-retry", "connect-retry-max", "connect-timeout", "float", "fast-io", "setenv", "sndbuf", "rcvbuf", "auth-retry": // nonessential runtime hints; no shell execution
-		case "dev":
-			if v != "tun" {
-				return nil, errors.New("only OpenVPN TUN profiles are supported")
-			}
-		case "dev-type":
-			if v != "tun" {
-				return nil, errors.New("only OpenVPN TUN profiles are supported")
-			}
-		case "proto":
-			network = ovpnNetwork(v)
-			if network == "" {
-				return nil, errors.New("unsupported OpenVPN protocol")
-			}
-		case "remote":
-			if len(args) < 1 || len(args) > 3 {
-				return nil, errors.New("invalid OpenVPN remote")
-			}
-			port := 1194
-			if len(args) > 1 {
-				var e error
-				port, e = strconv.Atoi(args[1])
-				if e != nil {
-					return nil, errors.New("invalid OpenVPN port")
-				}
-			}
-			r := map[string]any{"server": v, "server_port": port}
-			if len(args) > 2 {
-				n := ovpnNetwork(args[2])
-				if n == "" {
-					return nil, errors.New("unsupported OpenVPN remote protocol")
-				}
-				r["network"] = n
-			}
-			remotes = append(remotes, r)
-		case "remote-random":
-			m["remote_random"] = true
-		case "remote-cert-tls":
-			if v != "server" {
-				return nil, errors.New("OpenVPN server certificate purpose required")
-			}
-		case "verify-x509-name":
-			tls["server_name"] = v
-			if len(args) > 1 {
-				tls["server_name_type"] = args[1]
-			} else {
-				tls["server_name_type"] = "subject"
-			}
-		case "peer-fingerprint":
-			tls["peer_fingerprint"] = append(stringList(tls["peer_fingerprint"]), strings.ToLower(strings.ReplaceAll(v, ":", "")))
-		case "tls-version-min":
-			if v != "1.2" && v != "1.3" {
-				return nil, errors.New("TLS 1.2+ required")
-			}
-			tls["version_min"] = v
-		case "tls-version-max":
-			tls["version_max"] = v
-		case "tls-cipher":
-			tls["cipher"] = v
-		case "cipher":
-			m["cipher"] = v
-		case "data-ciphers":
-			m["data_ciphers"] = strings.Split(v, ":")
-		case "data-ciphers-fallback":
-			m["data_ciphers_fallback"] = v
-		case "auth":
-			m["auth"] = v
-		case "key-direction":
-			direction = v
-		case "auth-user-pass":
-			if len(args) > 0 && v != "[inline]" {
-				return nil, errors.New("external auth file not allowed; enter credentials in import dialog")
-			}
-			needAuth = true
-		case "ca", "cert", "key", "tls-auth", "tls-crypt", "tls-crypt-v2":
-			if v != "[inline]" {
-				return nil, errors.New("external certificate/key files are not allowed; use a self-contained .ovpn")
-			}
-			if k == "tls-auth" && len(args) > 1 {
-				direction = args[1]
-			}
-		case "ping", "ping-restart", "reneg-sec":
-			dur, e := seconds()
-			if e != nil {
-				return nil, e
-			}
-			switch k {
-			case "ping":
-				m["ping_interval"] = dur
-			case "ping-restart":
-				m["ping_restart"] = dur
-			case "reneg-sec":
-				if v == "0" {
-					m["renegotiate_disabled"] = true
-				} else {
-					m["renegotiate_interval"] = dur
-				}
-			}
-		case "tun-mtu", "mssfix", "explicit-exit-notify":
-			if k == "explicit-exit-notify" && v == "" {
-				v = "1"
-			}
-			n, e := strconv.Atoi(v)
-			if e != nil || n < 0 {
-				return nil, errors.New("invalid OpenVPN numeric option")
-			}
-			key := map[string]string{"tun-mtu": "mtu", "mssfix": "mss_fix", "explicit-exit-notify": "explicit_exit_notify"}[k]
-			m[key] = n
-		case "allow-compression":
-			if v != "no" {
-				return nil, errors.New("OpenVPN compression is not supported")
-			}
-		case "redirect-gateway": // Splitix owns routing; remote system routes are never applied.
-		default:
-			return nil, fmt.Errorf("unsupported OpenVPN directive %q", k)
-		}
-	}
-	if len(remotes) == 0 {
-		return nil, errors.New("OpenVPN profile has no remote")
-	}
-	for _, v := range remotes {
-		r := obj(v)
-		if r["network"] == nil {
-			r["network"] = network
-		}
-	}
-	if len(remotes) == 1 {
-		r := obj(remotes[0])
-		for k, v := range r {
-			m[k] = v
-		}
-	} else {
-		m["servers"] = remotes
-	}
-	if len(wrap) > 0 {
-		if direction != "" && str(wrap, "type") == "tls_auth" {
-			switch direction {
-			case "0":
-				wrap["direction"] = "server"
-			case "1":
-				wrap["direction"] = "client"
-			default:
-				return nil, errors.New("invalid OpenVPN key-direction")
-			}
-		}
-		tls["control_wrap"] = wrap
-	}
-	if needAuth || user != "" || pass != "" {
-		if user == "" || pass == "" {
-			return nil, errors.New("OpenVPN requires username and password in the import dialog")
-		}
-		m["username"] = user
-		m["password"] = pass
-	}
-	return m, nil
-}
 func ovpnNetwork(s string) string {
 	switch s {
 	case "udp", "udp4", "udp6":

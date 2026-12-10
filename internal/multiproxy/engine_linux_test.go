@@ -144,7 +144,7 @@ func TestLocalProtocolTraffic(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("unprivileged engine only")
 	}
-	for _, proto := range []string{"shadowsocks", "hysteria2", "tuic", "wireguard", "openvpn"} {
+	for _, proto := range []string{"shadowsocks", "hysteria2", "tuic", "wireguard", "openvpn", "openvpn-tcp-import", "openvpn-udp-import"} {
 		t.Run(proto, func(t *testing.T) {
 			target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "splitix-local-protocol-ok") }))
 			defer target.Close()
@@ -153,7 +153,7 @@ func TestLocalProtocolTraffic(t *testing.T) {
 			var targetPort int
 			fmt.Sscan(p, &targetPort)
 			port := udpPort(t)
-			if proto == "shadowsocks" {
+			if proto == "shadowsocks" || proto == "openvpn-tcp-import" {
 				port = tcpPort(t)
 			}
 			ca, cert, key := certs(t)
@@ -183,9 +183,32 @@ func TestLocalProtocolTraffic(t *testing.T) {
 				ck, cp := keys(t)
 				cfg["endpoints"] = []any{map[string]any{"type": "wireguard", "tag": "server", "system": false, "address": []string{"10.99.0.1/24"}, "private_key": sk, "listen_port": port, "peers": []any{map[string]any{"public_key": cp, "allowed_ips": []string{"10.99.0.2/32"}}}}}
 				client = map[string]any{"type": "wireguard", "system": false, "address": []string{"10.99.0.2/32"}, "private_key": ck, "peers": []any{map[string]any{"address": "127.0.0.1", "port": port, "public_key": sp, "allowed_ips": []string{"0.0.0.0/0"}}}}
-			case "openvpn":
-				cfg["endpoints"] = []any{map[string]any{"type": "openvpn-server", "tag": "server", "system": false, "listen": "127.0.0.1", "listen_port": port, "network": "udp", "address": []string{"10.98.0.1/24"}, "users": []any{map[string]any{"username": user, "password": password}}, "tls": map[string]any{"certificate": []string{cert, ca}, "key": []string{key}, "verify_client_certificate": "none"}, "push": map[string]any{"redirect_gateway": true}}}
-				client = map[string]any{"type": "openvpn-client", "system": false, "server": "127.0.0.1", "server_port": port, "network": "udp", "username": user, "password": password, "tls": map[string]any{"certificate": []string{ca}, "server_name": "localhost", "remote_certificate_tls": "server"}}
+			case "openvpn", "openvpn-tcp-import", "openvpn-udp-import":
+				network := "udp"
+				clientProto := "udp"
+				if proto == "openvpn-tcp-import" {
+					network = "tcp"
+					clientProto = "tcp-client"
+				}
+				cfg["endpoints"] = []any{map[string]any{"type": "openvpn-server", "tag": "server", "system": false, "listen": "127.0.0.1", "listen_port": port, "network": network, "address": []string{"10.98.0.1/24"}, "users": []any{map[string]any{"username": user, "password": password}}, "tls": map[string]any{"certificate": []string{cert, ca}, "key": []string{key}, "verify_client_certificate": "none"}, "push": map[string]any{"redirect_gateway": true}}}
+				client = map[string]any{"type": "openvpn-client", "system": false, "server": "127.0.0.1", "server_port": port, "network": network, "username": user, "password": password, "tls": map[string]any{"certificate": []string{ca}, "server_name": "localhost", "remote_certificate_tls": "server"}}
+				if proto != "openvpn" {
+					// Exercise actual imported text, not just handwritten native JSON.
+					ovpn := fmt.Sprintf("# Local generated certificate fixture\r\nclient\r\ndev tun\r\nproto %s\r\nremote 127.0.0.1 %d\r\nremote-cert-tls server\r\nverify-x509-name \"localhost\" name # quoted name\r\ntls-groups X25519:secp256r1\r\ntls-version-min 1.2\r\nkeepalive 10 60\r\nauth-user-pass\r\nauth-retry interact\r\nallow-compression no\r\n<ca>\nCertificate text before PEM\n%s</ca>\n", clientProto, port, ca)
+					wrapper, err := json.Marshal(map[string]string{"splitix_format": "openvpn", "content": ovpn, "username": user, "password": password})
+					if err != nil {
+						t.Fatal(err)
+					}
+					profiles, handled, err := ParseDocument(string(wrapper))
+					if err != nil || !handled || len(profiles) != 1 {
+						t.Fatalf("OpenVPN import failed: %v", err)
+					}
+					// Unmarshal into a fresh object to avoid retaining old keys.
+					client = nil
+					if err := json.Unmarshal([]byte(profiles[0].OutboundJSON), &client); err != nil {
+						t.Fatal(err)
+					}
+				}
 			}
 			path := writeConfig(t, cfg)
 			checkEngine(t, bin, path)

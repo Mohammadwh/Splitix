@@ -34,6 +34,20 @@ import { UpdatePromptModal } from './components/modals/UpdatePromptModal';
 import { parseProfileToForm, buildOutboundFromForm, isNativeProfileJSON } from './utils/profileParser';
 import type { AppTab, ConfigFormState, DnsPreset } from './types';
 
+// Surface a possible login retry after a failed explicit connection attempt.
+// A failed connect may also indicate a network/server problem; do not diagnose
+// a bad password from a generic proxy health error or retry automatically.
+async function connectWithLoginRetry(...args: Parameters<typeof AppService.Connect>) {
+  try {
+    return await AppService.Connect(...args);
+  } catch (err) {
+    if (args[0] && args[1] !== 'upstream') {
+      window.dispatchEvent(new CustomEvent('splitix:openvpn-login-retry', { detail: { profileId: args[0] } }));
+    }
+    throw err;
+  }
+}
+
 interface KeepAlivePaneProps {
   isActive: boolean;
   children: React.ReactNode;
@@ -552,7 +566,7 @@ export default function App() {
 
           if (next.connected) {
             try {
-              await AppService.Connect(next.profileId, next.mode);
+              await connectWithLoginRetry(next.profileId, next.mode);
             } catch (err: any) {
               if (desiredVpnTargetRef.current === null) {
                 connectedRef.current = false;
@@ -1282,6 +1296,22 @@ export default function App() {
     setEditError('');
     setShowEditModal(true);
   }, []);
+
+  useEffect(() => {
+    const onLoginRetry = (event: Event) => {
+      const id = (event as CustomEvent<{ profileId: string }>).detail?.profileId;
+      const profile = profiles.find(p => p.id === id);
+      if (!profile) return;
+      try {
+        const native = JSON.parse(profile.outboundJson);
+        if (native?.type !== 'openvpn-client' || native?.auth_retry !== 'interact') return;
+      } catch (_) { return; }
+      handleOpenEditModal(profile);
+      setEditError('Connection failed. Check server reachability and login details. If needed, correct the credentials, save, and connect again.');
+    };
+    window.addEventListener('splitix:openvpn-login-retry', onLoginRetry);
+    return () => window.removeEventListener('splitix:openvpn-login-retry', onLoginRetry);
+  }, [profiles, handleOpenEditModal]);
 
   const handleOpenCreateCustom = useCallback(() => {
     let randomUuid = 'b831381d-6324-4d53-ad4f-8cda48b30811';

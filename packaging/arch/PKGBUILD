@@ -1,11 +1,11 @@
 pkgname=splitix
-pkgver=0.3.0
+pkgver=0.3.1
 pkgrel=1
 pkgdesc='Native Linux desktop proxy client with visual per-application routing'
 arch=('x86_64')
 url='https://github.com/Mohammadwh/Splitix'
 license=('custom:BUSL-1.1')
-depends=('gtk3' 'webkit2gtk-4.1' 'polkit' 'sing-box>=1.14' 'iproute2' 'nftables' 'curl' 'glib2' 'gsettings-desktop-schemas')
+depends=('gtk3' 'webkit2gtk-4.1' 'polkit' 'sing-box>=1.14' 'iproute2' 'nftables' 'curl' 'glib2' 'gsettings-desktop-schemas' 'openssl')
 optdepends=('kconfig: KDE Plasma desktop proxy integration')
 options=('!strip' '!debug')
 source=('splitix' 'splitix-net-helper' 'splitix.desktop' 'splitix-icon.svg' 'splitix.png' 'LICENSE' 'LINUX.md' 'THIRD_PARTY_NOTICES.txt' 'io.splitix.network.policy')

@@ -32,6 +32,7 @@ type Manager struct {
 	dir, statsAddr, secret string
 	lastUp, lastDown       int64
 	lastAt                 time.Time
+	privateHealth          *privateVPNObservation
 }
 
 func (m *Manager) IsRunning() bool { m.mu.Lock(); defer m.mu.Unlock(); return m.running() }
@@ -64,6 +65,7 @@ func (m *Manager) stop() error {
 	if m.dir != "" {
 		_ = os.RemoveAll(m.dir)
 	}
+	m.privateHealth = nil
 	m.cmd = nil
 	m.done = nil
 	m.dir = ""
@@ -176,6 +178,11 @@ func (m *Manager) Start(raw string, socks, httpPort int, dns string) error {
 	cmd.Stdin = nil
 	cmd.Stdout = io.Discard
 	cmd.Stderr = io.Discard
+	if str(profile, "type") == "openvpn-client" {
+		m.privateHealth = &privateVPNObservation{socks: socks, http: httpPort}
+		cmd.Stdout = m.privateHealth
+		cmd.Stderr = m.privateHealth
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGTERM}
 	if e = cmd.Start(); e != nil {
 		return errors.New("could not launch native proxy")
@@ -185,13 +192,33 @@ func (m *Manager) Start(raw string, socks, httpPort int, dns string) error {
 	done := m.done
 	go func() { _ = cmd.Wait(); close(done) }()
 	deadline := time.Now().Add(45 * time.Second)
+	if m.privateHealth != nil {
+		// The engine's default handshake window is one minute.
+		deadline = time.Now().Add(75 * time.Second)
+	}
 	for time.Now().Before(deadline) {
+		if m.privateHealth != nil {
+			_, terminal := m.privateHealth.state()
+			if terminal != "" {
+				return errors.New(terminal)
+			}
+		}
 		if !m.running() {
 			return errors.New("native proxy exited before readiness; check server and authentication")
 		}
 		if waitPort(socks) && waitPort(httpPort) {
-			// A local port is not a VPN connectivity check. Connect() verifies HTTPS
-			// through the proxy before enabling desktop settings or the privileged TUN.
+			if m.privateHealth != nil {
+				ready, terminal := m.privateHealth.state()
+				if terminal != "" {
+					return errors.New(terminal)
+				}
+				if !ready {
+					time.Sleep(100 * time.Millisecond)
+					continue
+				}
+			}
+			// For OpenVPN, require the endpoint-specific established event as well
+			// as both listeners. Other protocols retain existing readiness checks.
 			if !m.running() {
 				return errors.New("native proxy exited")
 			}
@@ -204,6 +231,9 @@ func (m *Manager) Start(raw string, socks, httpPort int, dns string) error {
 			return nil
 		}
 		time.Sleep(150 * time.Millisecond)
+	}
+	if m.privateHealth != nil {
+		return errors.New("OpenVPN tunnel establishment not confirmed before timeout; no public Internet probe was used")
 	}
 	return errors.New("native proxy readiness timed out")
 }

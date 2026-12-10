@@ -14,6 +14,10 @@ import (
 )
 
 func (a *AppService) measureProfilePing(p storage.Profile) int64 {
+	// No unsolicited public requests through organization-only tunnels.
+	if multiproxy.IsPrivateOpenVPN(p.OutboundJSON) {
+		return -1
+	}
 	a.mu.RLock()
 	active := a.connected && a.activeProfileID == p.ID
 	port := a.store.GetSettings().SocksPort

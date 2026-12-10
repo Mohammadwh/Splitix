@@ -1,14 +1,14 @@
-# Splitix for Linux — 0.3.0
+# Splitix for Linux — 0.3.1
 
 A native Linux adaptation of Byp, retaining its visual routing interface and embedded Xray core. Original Byp copyright and Business Source License 1.1 remain applicable (see LICENSE and upstream README). This is a development/testing build, not a verified production release. Obtain any required permission before distribution; do not imply that changing the name changes the license. sing-box is a separately installed distribution dependency.
 
 ## Install on CachyOS / Arch Linux
 
-Install the local .pkg.tar.zst from the releases directory using pacman -U as an administrator in your own terminal. The package declares sing-box >= 1.14, GTK3, WebKitGTK 4.1, Polkit, iproute2 and nftables. A working desktop Polkit authentication agent is needed for graphical TUN authorization. Launch Splitix from the application menu or run splitix. Do not run the graphical application as root.
+Install the local .pkg.tar.zst from the releases directory using pacman -U as an administrator in your own terminal. The package declares sing-box >= 1.14, GTK3, WebKitGTK 4.1, Polkit, iproute2, nftables and OpenSSL. A working desktop Polkit authentication agent is needed for graphical TUN authorization. Launch Splitix from the application menu or run splitix. Do not run the graphical application as root.
 
 ## Operating modes
 
-- Core: local proxy listeners, no changes to system routes. Native profiles require a connectivity preflight.
+- Core: local proxy listeners, no changes to system routes. Native profiles require protocol-aware readiness checks.
 - Proxy (default local behavior): verified HTTP/SOCKS5 proxy on loopback only; no desktop settings or TUN changes. Configure each desired app manually.
 - TUN: Xray or the unprivileged native sing-box engine provides a local SOCKS5 upstream to the existing Linux routing helper.
 - Upstream: Linux sing-box TUN routing through a configured external SOCKS5 upstream.
@@ -34,7 +34,8 @@ Not verified: live privileged TUN routing, external proxy server connections, UD
 - packaging/arch: package template, desktop entry and authorization policy
 
 ## Connection health and recovery
-- Require real HTTPS connectivity via SOCKS5 before TUN activation.
+- OpenVPN 0.3.1 uses authenticated tunnel-established events plus both local proxy listeners before reporting success, before/after TUN activation and during periodic monitoring. It does not depend on public Internet or public DNS. Silent remote failures depend on control-channel/keepalive events. Other protocols retain the existing checks below.
+- For other applicable profiles and external SOCKS5 upstream, require real HTTPS connectivity via SOCKS5 before TUN activation.
 - Roll back TUN if the post-activation proxy check fails.
 - Monitor upstream health every 15 seconds and disconnect after two consecutive failed checks. Each check can take up to 24 seconds. Direct routing resumes after disconnection. This is not leak protection or a persistent kill switch.
 - Probe targets: Cloudflare connectivity endpoint and example.com.
@@ -57,7 +58,7 @@ Not verified: live privileged TUN routing, external proxy server connections, UD
 ## Local Proxy separated from System Proxy
 - The existing saved proxy mode now means local-only HTTP/SOCKS5. The separate system_proxy mode requires an explicit UI selection and confirmation; it is not included in the ordinary dashboard mode cycle.
 - Starting or switching to local Proxy restores any previous Splitix-owned desktop settings without creating new desktop proxy settings. No TUN is started.
-- Local Proxy verifies actual HTTP connectivity and monitors the same endpoint; Core remains available without the preflight.
+- Local Proxy verifies actual HTTP connectivity and monitors the same endpoint for non-OpenVPN profiles; OpenVPN uses its tunnel-specific readiness policy. Native Core also requires readiness.
 - Integration test using the current real profile and isolated D-Bus/config storage passed: Local Proxy left GNOME/KDE settings unchanged, explicit System Proxy activated them, switching back restored the baseline, and Disconnect preserved it.
 - Existing browser and application proxy preferences are not modified; apps that independently point to Splitix continue to use its local listeners.
 
@@ -74,3 +75,10 @@ Not verified: live privileged TUN routing, external proxy server connections, UD
 ## 0.3.0 — Native protocol engine and updates
 
 See [docs/PROTOCOLS.md](docs/PROTOCOLS.md) for import formats, actual test coverage, and limitations. GitHub updates are downloaded and verified in a private cache; use pacman manually to install.
+
+## 0.3.1 — OpenVPN import compatibility
+- Added TLS groups, certificate policy and inline PEM normalization, quoted arguments, multiple remotes and connection blocks, common transport and VPN routing options. Unsupported directives report line numbers. No scripts, external credential paths or root operations are permitted.
+- OpenVPN imports with real generated certificates passed HTTP/SOCKS5 forwarding over both TCP and UDP against local servers; schema and rejection tests also passed with sing-box 1.14.8. No third-party VPN credentials or host route changes were used in these local tests.
+- Added user-confirmed OpenVPN login correction for auth-retry interact profiles and separate passphrase unlocking of encrypted inline PEM client keys using OpenSSL. Unlocked-key storage requires explicit consent; it is not encrypted-at-rest storage.
+- Private-only TCP and UDP tunnel tests, internal HTTP/SOCKS5 forwarding and rejection of incorrect VPN credentials passed on sing-box 1.14.8. Public Internet is no longer a requirement for OpenVPN connection health.
+- A live internal SSH banner was reached via local SOCKS5. Live privileged per-app TUN forwarding remains unverified. For SSH-only routing use a Direct default plus an SSH executable VPN rule; disable Direct local network if private ranges must go through the tunnel. See README and docs/PROTOCOLS.md for DNS limitations.

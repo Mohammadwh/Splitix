@@ -38,6 +38,22 @@ export const ConfigEditModal: React.FC<ConfigEditModalProps> = ({
   onSaveProfile,
 }) => {
   if (!show) return null;
+  let openVPNLogin: { username?: string; password?: string; auth_retry?: string } | null = null;
+  try {
+    const value = JSON.parse(editForm.rawJson);
+    if (value?.type === 'openvpn-client') openVPNLogin = value;
+  } catch (_) {}
+  const setOpenVPNLogin = (field: 'username' | 'password', value: string) => {
+    setEditForm(prev => {
+      try {
+        const config = JSON.parse(prev.rawJson);
+        if (config?.type !== 'openvpn-client') return prev;
+        config[field] = value;
+        return { ...prev, rawJson: JSON.stringify(config, null, 2) };
+      } catch (_) { return prev; }
+    });
+  };
+
   const nativeProfile = isNativeProfileJSON(editForm.rawJson) || ['wireguard','openvpn','openconnect','hysteria2','tuic'].includes(editForm.protocol);
 
   return (
@@ -516,6 +532,25 @@ export const ConfigEditModal: React.FC<ConfigEditModalProps> = ({
                   Prettify JSON
                 </button>
               </div>
+              {openVPNLogin && (
+                <div className="rounded-xl border border-white/10 p-3 space-y-2">
+                  <p className="text-xs font-semibold text-white">OpenVPN login</p>
+                  <p className="text-[10px] text-zinc-400">
+                    Save corrected credentials, then connect again. Authentication retries never disable certificate checks.
+                    {openVPNLogin.auth_retry === 'interact' && ' Interactive retry uses a new user-confirmed connection attempt.'}
+                  </p>
+                  <label className="block text-[10px] text-zinc-300">Username
+                    <input type="text" autoComplete="off" aria-label="OpenVPN username"
+                      value={openVPNLogin.username || ''} onChange={e => setOpenVPNLogin('username', e.target.value)}
+                      className="mt-1 w-full p-2 bg-[#121317] rounded-lg border border-white/10 text-xs text-white" />
+                  </label>
+                  <label className="block text-[10px] text-zinc-300">Password
+                    <input type="password" autoComplete="new-password" aria-label="OpenVPN password"
+                      value={openVPNLogin.password || ''} onChange={e => setOpenVPNLogin('password', e.target.value)}
+                      className="mt-1 w-full p-2 bg-[#121317] rounded-lg border border-white/10 text-xs text-white" />
+                  </label>
+                </div>
+              )}
               <textarea
                 rows={16}
                 value={editForm.rawJson}

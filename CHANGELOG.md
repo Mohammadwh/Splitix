@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.1
+
+- Extended OpenVPN import compatibility: TLS groups and certificate policies, inline certificate chains and fingerprints, multiple remotes, connection blocks, quoted arguments, BOM/CRLF, keepalive, MTU/MSS, and supported VPN routing/framing options.
+- Added line-specific errors and validation for unsupported or security-sensitive settings.
+- Verified actual imported OpenVPN profiles over TCP and UDP with HTTP/SOCKS5 forwarding and cleanup on local servers.
+- Accept `auth-retry interact` imports and offer user-confirmed login correction/reconnect. No full interactive MFA/OTP/SSO.
+- Unlock supported encrypted inline client keys via OpenSSL with a separate passphrase and explicit consent to local unlocked-key storage.
+- Use authenticated OpenVPN tunnel-established events and local listeners for all startup/periodic health checks; public Internet/DNS is not required. Do not send public OpenVPN profile ping probes.
+- Verify private-only TCP/UDP fixtures, internal HTTP/SOCKS5 forwarding, wrong-password rejection and readiness/cleanup using sing-box 1.14.8.
+- Document all nine VPN/proxy protocols, connection modes, private-network routing and remaining limitations.
+
 ## 0.3.0
 
 - Added a userspace sing-box backend for WireGuard, OpenVPN, OpenConnect, Hysteria2, TUIC and Shadowsocks, alongside Xray.

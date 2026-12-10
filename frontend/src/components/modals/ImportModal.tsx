@@ -34,7 +34,15 @@ export const ImportModal: React.FC<ImportModalProps> = ({
     if (oc) {
       onImportManual(JSON.stringify({ type: 'openconnect', server: server.trim(), flavor, username, password, ...(group ? {auth_group: group} : {}) }));
     } else if (ovpn) {
-      onImportManual(JSON.stringify({ splitix_format: 'openvpn', content: importText, username, password, name: fileName.replace(/\.ovpn$/i,'') }));
+      onImportManual(JSON.stringify({
+          key_passphrase: (() => {
+            const field = document.getElementById('splitix-ovpn-key-passphrase') as HTMLInputElement | null;
+            const value = field?.value;
+            if (field) field.value = '';
+            return value || undefined;
+          })(),
+          key_unlock_consent: (document.getElementById('splitix-ovpn-key-unlock-consent') as HTMLInputElement | null)?.checked === true ? true : undefined,
+           splitix_format: 'openvpn', content: importText, username, password, name: fileName.replace(/\.ovpn$/i,'') }));
     } else onImportManual(importText);
   };
   return (
@@ -74,7 +82,18 @@ export const ImportModal: React.FC<ImportModalProps> = ({
             <input className={field} value={username} onChange={e=>setUsername(e.target.value)} placeholder={ovpn?"Username (if auth-user-pass)":"Username"} autoComplete="off"/>
             <input className={field} type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder={ovpn?"Password (if required)":"Password"} autoComplete="off"/>
           </div>}
-          {ovpn && !oc && <p className="text-[10px] text-zinc-400">Use a self-contained TLS .ovpn with inline certificates/keys. External files, scripts and unsupported directives are rejected.</p>}
+          {ovpn && !oc && <p className="text-[10px] text-zinc-400">
+              <span className="block space-y-2 mb-2">
+                <label className="block text-xs text-zinc-300" htmlFor="splitix-ovpn-key-passphrase">Private key passphrase (if encrypted)</label>
+                <input id="splitix-ovpn-key-passphrase" type="password" autoComplete="off" maxLength={1023}
+                  placeholder="Private key password, separate from VPN login"
+                  className="w-full p-2.5 bg-[#121317] rounded-xl border border-white/10 text-xs text-white" />
+                <label className="flex items-start gap-2 text-[10px] text-zinc-400">
+                  <input id="splitix-ovpn-key-unlock-consent" type="checkbox" className="mt-0.5" />
+                  <span>I agree to save the unlocked private key in the local Splitix profile. The original .ovpn stays encrypted; its passphrase is not saved.</span>
+                </label>
+              </span>
+              Use a self-contained TLS .ovpn with inline certificates/keys. External files, scripts and unsupported directives are rejected. Profiles using auth-retry interact can be imported; if a connection fails, correct the login in the profile editor before reconnecting.</p>}
           {(fileError||importError) && <div className="text-[10px] text-rose-400">{fileError||importError}</div>}
           <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5 flex items-center justify-between">
             <span className="text-[11px] text-zinc-300">Build a legacy Xray node?</span>
