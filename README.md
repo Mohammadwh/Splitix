@@ -13,6 +13,8 @@
 
 - Native Linux desktop UI with a visual application-to-VPN/direct routing canvas.
 - Nine documented VPN/proxy protocols across embedded Xray and an unprivileged sing-box engine.
+- Multi-Proxy Manager: run several saved profiles concurrently, each with its own loopback SOCKS5 and HTTP ports; starting or stopping an extra proxy does not replace the primary connection.
+- Route each application or the system default to a specific active proxy or Direct, with separate visual gateways in Split Tunnel.
 - OpenVPN for private/organizational networks: authenticated tunnel readiness does not require public Internet or public DNS access.
 - Enhanced .ovpn import, encrypted inline client-key unlocking, and user-confirmed login correction.
 - File, share-link and native JSON import; see [protocol compatibility](docs/PROTOCOLS.md).
@@ -54,13 +56,13 @@ External key files/scripts, TAP, active compression, unsupported security polici
 
 ## Download and install
 
-The current release is **0.3.1** for **CachyOS / Arch Linux x86_64**. Native compilation and packaging have been verified on CachyOS. Other distributions have not been independently validated.
+The current release is **0.3.2** for **CachyOS / Arch Linux x86_64**. Native compilation and packaging have been verified on CachyOS. Other distributions have not been independently validated.
 
 Download the `.pkg.tar.zst` and matching `.sha256` files from [Releases](https://github.com/Mohammadwh/Splitix/releases). In the download directory:
 
 ```bash
-sha256sum -c splitix-0.3.1-1-x86_64.pkg.tar.zst.sha256
-sudo pacman -U ./splitix-0.3.1-1-x86_64.pkg.tar.zst
+sha256sum -c splitix-0.3.2-1-x86_64.pkg.tar.zst.sha256
+sudo pacman -U ./splitix-0.3.2-1-x86_64.pkg.tar.zst
 splitix
 ```
 
@@ -105,6 +107,8 @@ SPLITIX_TEST_ENGINE=/usr/bin/sing-box go test -tags gtk3 ./internal/linuxtun ./i
 ```
 
 ## Validation and limitations
+
+In 0.3.2, Multi-Proxy runs additional profiles in independent sing-box processes with distinct local HTTP/SOCKS5 listeners. The default profile retains SOCKS5 10808 and HTTP 10809; extra port pairs are allocated from the next free ports (normally SOCKS5 10810 / HTTP 10811 because 10809 is already the primary HTTP listener). TUN can route individual apps or the default route to each active proxy or Direct. Extra proxies survive primary Connect/Disconnect changes during the app session and are stopped on application shutdown. Live multi-proxy routing through privileged TUN still requires device-level verification.
 
 In 0.3.1, the OpenVPN importer supports additional TLS, certificate, remote, transport, routing and non-compressing framing options, plus encrypted inline client keys and user-confirmed login correction. Actual imported TCP and UDP profiles passed HTTP/SOCKS5 forwarding. Private-network-only local servers (rejecting every destination except an internal fixture) passed authenticated tunnel readiness and internal forwarding tests on sing-box 1.14.8, and a wrong-password fixture was rejected. A live organization-only profile was also able to reach an internal SSH service via the local SOCKS5 listener; user SSH authentication and live per-app TUN routing were not verified. No personal server details or credentials are included in this repository.
 

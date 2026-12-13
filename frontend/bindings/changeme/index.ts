@@ -6,9 +6,10 @@ export {
     AppService
 };
 
-export type {
+export {
     AppState,
     PingEvent,
+    RunningProxy,
     UpdateInfo,
     VpnStatusEvent
 } from "./models.js";

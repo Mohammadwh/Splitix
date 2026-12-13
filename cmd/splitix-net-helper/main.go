@@ -70,10 +70,17 @@ func run() error {
 		return errors.New("install sing-box >= 1.14 from your distribution first")
 	}
 	var bypass []string
-	if ip, _ := netip.ParseAddr(req.SocksHost); ip.IsLoopback() {
-		bypass, err = linuxtun.LocalListenerPaths(req.UID, req.SocksPort)
-		if err != nil {
-			return err
+	proxies := req.Proxies
+	if len(proxies) == 0 {
+		proxies = []linuxtun.ProxyEndpoint{{ID: "default", Host: req.SocksHost, Port: req.SocksPort}}
+	}
+	for _, proxy := range proxies {
+		if ip, _ := netip.ParseAddr(proxy.Host); ip.IsLoopback() {
+			paths, e := linuxtun.LocalListenerPaths(req.UID, proxy.Port)
+			if e != nil {
+				return e
+			}
+			bypass = append(bypass, paths...)
 		}
 	}
 	config, err := linuxtun.BuildConfig(req, bypass)

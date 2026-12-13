@@ -17,6 +17,7 @@ declare module "@wailsio/runtime" {
         interface CustomEvents {
             "log:new": string;
             "profile:ping": main$0.PingEvent;
+            "splitix:update-available": main$0.UpdateInfo;
             "traffic:update": core$0.TrafficStats;
             "vpn:status": main$0.VpnStatusEvent;
         }

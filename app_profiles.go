@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -174,24 +175,52 @@ func (a *AppService) UpdateAllSubscriptions() (int, error) {
 
 // DeleteProfile removes a profile by its unique ID.
 func (a *AppService) DeleteProfile(profileID string) error {
+	a.multiProxyMu.Lock()
+	_, running := a.multiProxies[profileID]
+	a.multiProxyMu.Unlock()
+	if running {
+		if err := a.StopProfileProxy(profileID); err != nil {
+			return err
+		}
+	}
 	a.mu.RLock()
-	if a.connected && a.activeProfileID == profileID {
-		a.mu.RUnlock()
+	primary := a.connected && a.activeProfileID == profileID
+	a.mu.RUnlock()
+	if primary {
 		_ = a.Disconnect()
-	} else {
-		a.mu.RUnlock()
 	}
 	return a.store.DeleteProfile(profileID)
 }
 
 // DeleteSubscription removes a subscription and all associated profiles.
 func (a *AppService) DeleteSubscription(subID string) error {
-	_ = a.store.DeleteProfilesBySubscription(subID)
+	for _, profile := range a.store.GetProfiles() {
+		if profile.SubscriptionID != subID {
+			continue
+		}
+		a.multiProxyMu.Lock()
+		_, running := a.multiProxies[profile.ID]
+		a.multiProxyMu.Unlock()
+		if running {
+			if err := a.StopProfileProxy(profile.ID); err != nil {
+				return err
+			}
+		}
+	}
+	if err := a.store.DeleteProfilesBySubscription(subID); err != nil {
+		return err
+	}
 	return a.store.DeleteSubscription(subID)
 }
 
 // UpdateProfile updates or creates a custom profile.
 func (a *AppService) UpdateProfile(profile storage.Profile) error {
+	a.multiProxyMu.Lock()
+	_, runningMulti := a.multiProxies[profile.ID]
+	a.multiProxyMu.Unlock()
+	if runningMulti {
+		return errors.New("stop this additional proxy before editing its profile")
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 

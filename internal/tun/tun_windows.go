@@ -341,6 +341,23 @@ func (t *TunManager) Start(serverHost string, socksPort int, splitMode string, s
 	return t.StartWithUpstream(serverHost, "127.0.0.1", socksPort, splitMode, splitApps, dnsPrimary, dnsSecondary)
 }
 
+// StartWithRoutes supports the legacy single-upstream Windows engine. Multi-proxy
+// per-app routing is currently implemented by the Linux sing-box TUN backend.
+func (t *TunManager) StartWithRoutes(serverHost string, proxies []ProxyEndpoint, defaultRoute string, appRoutes map[string]string, splitMode string, splitApps []string, dnsPrimary, dnsSecondary string) error {
+	if len(proxies) != 1 {
+		return fmt.Errorf("multiple proxy routes are currently supported on Linux only")
+	}
+	for _, target := range appRoutes {
+		if target != "direct" && target != "proxy:"+proxies[0].ID && target != "vpn" {
+			return fmt.Errorf("multiple proxy routes are currently supported on Linux only")
+		}
+	}
+	if defaultRoute != "direct" && defaultRoute != "proxy:"+proxies[0].ID && defaultRoute != "vpn" {
+		return fmt.Errorf("multiple proxy routes are currently supported on Linux only")
+	}
+	return t.StartWithUpstream(serverHost, proxies[0].Host, proxies[0].Port, splitMode, splitApps, dnsPrimary, dnsSecondary)
+}
+
 // StartWithUpstream activates the TUN interface targeting any configured SOCKS5 host:port.
 func (t *TunManager) StartWithUpstream(serverHost, socksHost string, socksPort int, splitMode string, splitApps []string, dnsPrimary, dnsSecondary string) error {
 	t.mu.Lock()

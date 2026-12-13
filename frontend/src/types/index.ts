@@ -27,18 +27,33 @@ export interface ConfigFormState {
   rawJson: string;
 }
 
-export type AppTab = 'connect' | 'configs' | 'split' | 'tun_settings' | 'socks' | 'app_settings';
+export type AppTab = 'connect' | 'configs' | 'proxies' | 'split' | 'tun_settings' | 'socks' | 'app_settings';
+
+export type RouteTarget = 'direct' | `proxy:${string}`;
+
+export interface RunningProxyInfo {
+  id: string;
+  profileId: string;
+  name: string;
+  protocol: string;
+  server: string;
+  engine: string;
+  socksPort: number;
+  httpPort: number;
+  startedAt?: string;
+  isDefault: boolean;
+}
 
 export interface WireEndpoint {
   id: string;
-  target: 'vpn' | 'direct';
+  target: RouteTarget;
   x1: number;
   y1: number;
 }
 
 export interface WirePath {
   id: string;
-  target: 'vpn' | 'direct';
+  target: RouteTarget;
   pathD: string;
 }
 

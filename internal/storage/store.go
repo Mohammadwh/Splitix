@@ -48,8 +48,8 @@ type Settings struct {
 	SplitTunnelMode            string   `json:"splitTunnelMode"`              // "all", "whitelist", "blacklist"
 	SplitTunnelApps            []string `json:"splitTunnelApps"`              // all configured applications for UI
 	SplitDriverApps            []string `json:"splitDriverApps,omitempty"`    // active filtered rules for TUN driver
-	SplitSystemGateway         string   `json:"splitSystemGateway,omitempty"` // "vpn" | "direct"
-	SplitAppRoutes             string   `json:"splitAppRoutes,omitempty"`     // JSON string of { [app]: "vpn" | "direct" }
+	SplitSystemGateway         string   `json:"splitSystemGateway,omitempty"` // "direct" | "proxy:<session-id>" (legacy "vpn" maps to proxy:default)
+	SplitAppRoutes             string   `json:"splitAppRoutes,omitempty"`     // JSON string of { [app]: "direct" | "proxy:<session-id>" }
 
 	// TUN Engine & Zeltun Core Options
 	TunConfigured       bool   `json:"tunConfigured"`       // marks initialized defaults for legacy migration

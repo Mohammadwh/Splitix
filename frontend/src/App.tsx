@@ -21,6 +21,7 @@ import { TitleBar } from './components/layout/TitleBar';
 import { ConnectTab } from './components/tabs/ConnectTab';
 import { ConfigsTab } from './components/tabs/ConfigsTab';
 import { SplitTab } from './components/tabs/SplitTab';
+import { ProxiesTab } from './components/tabs/ProxiesTab';
 import { TunSettingsTab } from './components/tabs/TunSettingsTab';
 import { SocksTab } from './components/tabs/SocksTab';
 import { SettingsTab } from './components/tabs/SettingsTab';
@@ -32,7 +33,7 @@ import { RunningAppsModal } from './components/modals/RunningAppsModal';
 import { UpdatePromptModal } from './components/modals/UpdatePromptModal';
 
 import { parseProfileToForm, buildOutboundFromForm, isNativeProfileJSON } from './utils/profileParser';
-import type { AppTab, ConfigFormState, DnsPreset } from './types';
+import type { AppTab, ConfigFormState, DnsPreset, RouteTarget, RunningProxyInfo } from './types';
 
 // Surface a possible login retry after a failed explicit connection attempt.
 // A failed connect may also indicate a network/server problem; do not diagnose
@@ -83,7 +84,23 @@ const KeepAlivePane = React.memo<KeepAlivePaneProps>(
 );
 KeepAlivePane.displayName = 'KeepAlivePane';
 
-const PREWARM_TABS: AppTab[] = ['configs', 'split', 'tun_settings', 'socks', 'app_settings'];
+const PREWARM_TABS: AppTab[] = ['configs', 'proxies', 'split', 'tun_settings', 'socks', 'app_settings'];
+
+function normalizeRouteTarget(value: unknown, fallback: RouteTarget = 'proxy:default'): RouteTarget {
+  if (value === 'direct') return 'direct';
+  if (value === 'vpn') return 'proxy:default';
+  if (typeof value === 'string' && value.startsWith('proxy:') && value.length > 6) return value as RouteTarget;
+  return fallback;
+}
+
+function defaultProxyTarget(proxies: RunningProxyInfo[] = []): RouteTarget {
+  const preferred = proxies.find((p) => p.isDefault) || proxies[0];
+  return preferred ? ('proxy:' + preferred.id) as RouteTarget : 'direct';
+}
+
+function defaultAppRoute(gateway: RouteTarget, proxies: RunningProxyInfo[] = []): RouteTarget {
+  return gateway === 'direct' ? defaultProxyTarget(proxies) : 'direct';
+}
 
 /**
  * Main application coordinator component.
@@ -95,6 +112,7 @@ export default function App() {
   const [visitedTabs, setVisitedTabs] = useState<Record<AppTab, boolean>>({
     connect: true,
     configs: false,
+    proxies: false,
     split: false,
     tun_settings: false,
     socks: false,
@@ -164,6 +182,8 @@ export default function App() {
   const [mode, setMode] = useState<string>('core');
   const [coreVersion, setCoreVersion] = useState<string>('');
   const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [runningProxies, setRunningProxies] = useState<RunningProxyInfo[]>([]);
+  const [proxyBusyId, setProxyBusyId] = useState<string | null>(null);
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
   const [settings, setSettings] = useState<Settings>({
     mode: 'core',
@@ -266,14 +286,13 @@ export default function App() {
   const [appSearchQuery, setAppSearchQuery] = useState<string>('');
 
   // Visual Flow Graph State
-  const [systemGateway, setSystemGateway] = useState<'vpn' | 'direct'>(() => {
-    return (localStorage.getItem('split_system_gateway') as any) || 'vpn';
-  });
+  const [systemGateway, setSystemGateway] = useState<RouteTarget>(() => normalizeRouteTarget(localStorage.getItem('split_system_gateway')));
 
-  const [appRoutes, setAppRoutes] = useState<Record<string, 'vpn' | 'direct'>>(() => {
+  const [appRoutes, setAppRoutes] = useState<Record<string, RouteTarget>>(() => {
     try {
       const saved = localStorage.getItem('split_app_routes');
-      return saved ? JSON.parse(saved) : {};
+      const parsed = saved ? JSON.parse(saved) as Record<string, unknown> : {};
+      return Object.fromEntries(Object.entries(parsed).map(([app, target]) => [app, normalizeRouteTarget(target)]));
     } catch (_) {
       return {};
     }
@@ -317,10 +336,11 @@ export default function App() {
   // Fetch initial state in parallel so React commits once instead of across 3 IPC waterfalls
   const refreshData = useCallback(async (): Promise<Subscription[]> => {
     try {
-      const [state, pList, sList] = await Promise.all([
+      const [state, pList, sList, proxyList] = await Promise.all([
         AppService.GetState(),
         AppService.GetProfiles(),
         AppService.GetSubscriptions(),
+        AppService.GetRunningProxies(),
       ]);
 
       const safeProfiles = pList || [];
@@ -339,6 +359,7 @@ export default function App() {
         setMode((prev) => (prev === nextMode ? prev : nextMode));
       }
       setCoreVersion((prev) => (prev === state.coreVersion ? prev : state.coreVersion));
+      setRunningProxies((proxyList || []) as RunningProxyInfo[]);
 
       if (state.settings) {
         settingsRef.current = state.settings;
@@ -360,22 +381,20 @@ export default function App() {
           state.settings.splitSystemGateway || localStorage.getItem('split_system_gateway');
         const savedRoutesStr =
           state.settings.splitAppRoutes || localStorage.getItem('split_app_routes');
-        let currentRoutes: Record<string, 'vpn' | 'direct'> = {};
+        let currentRoutes: Record<string, RouteTarget> = {};
         try {
-          if (savedRoutesStr) currentRoutes = JSON.parse(savedRoutesStr);
+          if (savedRoutesStr) {
+            const parsed = JSON.parse(savedRoutesStr) as Record<string, unknown>;
+            currentRoutes = Object.fromEntries(Object.entries(parsed).map(([app, target]) => [app, normalizeRouteTarget(target)]));
+          }
         } catch (_) {}
 
-        let effectiveSys: 'vpn' | 'direct' =
-          savedSys === 'direct' || savedSys === 'vpn' ? savedSys : 'vpn';
-        if (!savedSys && state.settings.splitTunnelMode) {
-          effectiveSys = state.settings.splitTunnelMode === 'whitelist' ? 'direct' : 'vpn';
-        }
+        const fallbackGateway: RouteTarget = state.settings.splitTunnelMode === 'whitelist' ? 'direct' : 'proxy:default';
+        const effectiveSys = normalizeRouteTarget(savedSys, fallbackGateway);
 
         const appsList = state.settings.splitTunnelApps || [];
         appsList.forEach((a) => {
-          if (!currentRoutes[a]) {
-            currentRoutes[a] = effectiveSys === 'vpn' ? 'direct' : 'vpn';
-          }
+          if (!currentRoutes[a]) currentRoutes[a] = defaultAppRoute(effectiveSys, (proxyList || []) as RunningProxyInfo[]);
         });
 
         // Clean up any routes that are no longer in appsList
@@ -843,8 +862,8 @@ export default function App() {
   // Split Tunneling & Visual Flow Handlers (single atomic SaveSettings write; stable references for React.memo tabs)
   const applyVisualRouting = useCallback(
     async (
-      newSystemGateway: 'vpn' | 'direct',
-      newAppRoutes: Record<string, 'vpn' | 'direct'>,
+      newSystemGateway: RouteTarget,
+      newAppRoutes: Record<string, RouteTarget>,
       appsList: string[]
     ) => {
       const serializedRoutes = JSON.stringify(newAppRoutes);
@@ -856,22 +875,9 @@ export default function App() {
       localStorage.setItem('split_system_gateway', newSystemGateway);
       localStorage.setItem('split_app_routes', serializedRoutes);
 
-      let backendMode: 'all' | 'whitelist' | 'blacklist' = 'all';
-      let backendApps: string[] = [];
-
-      if (newSystemGateway === 'direct') {
-        backendMode = 'whitelist';
-        backendApps = appsList.filter((a) => (newAppRoutes[a] || 'vpn') === 'vpn');
-      } else {
-        const directApps = appsList.filter((a) => (newAppRoutes[a] || 'vpn') === 'direct');
-        if (directApps.length > 0) {
-          backendMode = 'blacklist';
-          backendApps = directApps;
-        } else {
-          backendMode = 'all';
-          backendApps = [];
-        }
-      }
+      // Explicit per-app targets are authoritative; legacy mode stays in safe all-proxy fallback.
+      const backendMode: 'all' | 'whitelist' | 'blacklist' = 'all';
+      const backendApps: string[] = [];
 
       const updatedSettings: Settings = {
         ...settingsRef.current,
@@ -909,13 +915,13 @@ export default function App() {
       if (alreadyExists) return;
       const updatedApps = [...currentApps, selected];
       const sysGw = systemGatewayRef.current;
-      const defaultRoute: 'vpn' | 'direct' = sysGw === 'vpn' ? 'direct' : 'vpn';
+      const defaultRoute: RouteTarget = defaultAppRoute(sysGw, runningProxies);
       const updatedRoutes = { ...appRoutesRef.current, [selected]: defaultRoute };
       await applyVisualRouting(sysGw, updatedRoutes, updatedApps);
     } catch (err: any) {
       console.error('File Selection Error', err);
     }
-  }, [applyVisualRouting]);
+  }, [applyVisualRouting, runningProxies]);
 
   const handleOpenRunningApps = useCallback(async () => {
     setShowRunningAppsModal(true);
@@ -944,14 +950,14 @@ export default function App() {
         if (alreadyExists) return;
         const updatedApps = [...currentApps, app.path];
         const sysGw = systemGatewayRef.current;
-        const defaultRoute: 'vpn' | 'direct' = sysGw === 'vpn' ? 'direct' : 'vpn';
+        const defaultRoute: RouteTarget = defaultAppRoute(sysGw, runningProxies);
         const updatedRoutes = { ...appRoutesRef.current, [app.path]: defaultRoute };
         await applyVisualRouting(sysGw, updatedRoutes, updatedApps);
       } catch (err: any) {
         console.error('Failed to add running app', err);
       }
     },
-    [applyVisualRouting]
+    [applyVisualRouting, runningProxies]
   );
 
   const handleAddPreset = useCallback(
@@ -980,14 +986,14 @@ export default function App() {
 
         const updatedApps = [...currentApps, targetPath];
         const sysGw = systemGatewayRef.current;
-        const defaultRoute: 'vpn' | 'direct' = sysGw === 'vpn' ? 'direct' : 'vpn';
+        const defaultRoute: RouteTarget = defaultAppRoute(sysGw, runningProxies);
         const updatedRoutes = { ...appRoutesRef.current, [targetPath]: defaultRoute };
         await applyVisualRouting(sysGw, updatedRoutes, updatedApps);
       } catch (err: any) {
         console.error('Failed to add preset', err);
       }
     },
-    [applyVisualRouting]
+    [applyVisualRouting, runningProxies]
   );
 
   const handleClearAllApps = useCallback(async () => {
@@ -1013,6 +1019,58 @@ export default function App() {
       (app) => app.name.toLowerCase().includes(q) || app.path.toLowerCase().includes(q)
     );
   }, [runningApps, appSearchQuery]);
+
+  const refreshRunningProxies = useCallback(async () => {
+    try {
+      const list = await AppService.GetRunningProxies();
+      setRunningProxies((list || []) as RunningProxyInfo[]);
+    } catch (err) {
+      console.error('Failed to refresh proxy sessions:', err);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (selectedTab !== 'proxies' && selectedTab !== 'split') return;
+    let active = true;
+    const refresh = async () => {
+      try {
+        const list = await AppService.GetRunningProxies();
+        if (active) setRunningProxies((list || []) as RunningProxyInfo[]);
+      } catch (_) {}
+    };
+    void refresh();
+    const timer = window.setInterval(refresh, 2000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [selectedTab]);
+
+  const handleStartProxy = useCallback(async (profileId: string) => {
+    setProxyBusyId(profileId);
+    try {
+      const proxy = await AppService.StartProfileProxy(profileId);
+      toast.success('Proxy started', 'SOCKS5 127.0.0.1:' + proxy.socksPort + ' · HTTP 127.0.0.1:' + proxy.httpPort);
+      await refreshRunningProxies();
+      if (connectedRef.current && modeRef.current === 'tun') {
+        toast.info('Reconnect TUN to apply routes', 'The new proxy is running independently and will appear in Split Tunnel after reconnecting.');
+      }
+    } catch (err: any) {
+      toast.error('Could not start proxy', err?.message || String(err));
+    } finally {
+      setProxyBusyId(null);
+    }
+  }, [refreshRunningProxies]);
+
+  const handleStopProxy = useCallback(async (profileId: string) => {
+    setProxyBusyId(profileId);
+    try {
+      await AppService.StopProfileProxy(profileId);
+      toast.success('Proxy stopped', 'Only this proxy session was stopped.');
+      await refreshRunningProxies();
+    } catch (err: any) {
+      toast.error('Could not stop proxy', err?.message || String(err));
+    } finally {
+      setProxyBusyId(null);
+    }
+  }, [refreshRunningProxies]);
 
   // Emergency Reset Network
   const handleResetNetwork = useCallback(async () => {
@@ -1613,6 +1671,21 @@ export default function App() {
             </KeepAlivePane>
           )}
 
+          {visitedTabs.proxies && (
+            <KeepAlivePane isActive={selectedTab === 'proxies'}>
+              <ProxiesTab
+                profiles={profiles}
+                runningProxies={runningProxies}
+                loadingProfileId={proxyBusyId}
+                connected={connected}
+                mode={mode}
+                onStart={handleStartProxy}
+                onStop={handleStopProxy}
+                onRefresh={refreshRunningProxies}
+              />
+            </KeepAlivePane>
+          )}
+
           {visitedTabs.split && (
             <KeepAlivePane isActive={selectedTab === 'split'}>
               <SplitTab
@@ -1620,6 +1693,7 @@ export default function App() {
                 connected={connected}
                 systemGateway={systemGateway}
                 appRoutes={appRoutes}
+                runningProxies={runningProxies}
                 mode={mode}
                 isActive={selectedTab === 'split'}
                 onSwitchToTun={handleSwitchToTun}

@@ -1,4 +1,4 @@
-# Native protocols — 0.3.1
+# Native protocols — 0.3.2
 
 Splitix retains Xray for existing profiles. New native profiles use the installed sing-box 1.14+ executable as a normal user. The distribution build must include the corresponding protocol feature (WireGuard, OpenVPN, OpenConnect, QUIC). This has been tested with sing-box 1.14.8 on CachyOS.
 
@@ -32,6 +32,12 @@ The importer now recognizes `tls-groups`, `ecdh-curve`, `tls-cert-profile`, serv
 OS-only hints are not promises of host-interface behavior. Splitix owns host routing. In particular Windows block-outside-dns is not a DNS kill switch, and auth-nocache does not erase the saved local profile. VPN bypass routes, external files/scripts, active compression, interactive engine challenges, unsupported TLS group names and unsupported security policies are rejected rather than silently relaxed. User-confirmed correction after a failed Connect is supported as described below. Not every .ovpn file is supported.
 
 New tests cover these option groups against sing-box 1.14.8 and verify actual forwarding from imported OpenVPN text over both TCP and UDP. Third-party provider interoperability and privileged per-app TUN routing remain unverified.
+
+## Multiple simultaneous proxies (0.3.2)
+
+On Linux, the Proxies tab can start several saved profiles at once. The primary connection keeps its configured local listeners; every additional profile runs in an independent sing-box process and receives a free loopback SOCKS5/HTTP port pair. Extra profiles are not automatically used by the desktop or system: select the corresponding proxy destination for each app or the system gateway in Split Tunnel. TUN consumes the active proxy list and creates one SOCKS outbound per session. Starting/stopping an additional proxy does not replace the primary connection. TUN changes require reconnect to apply the updated list. Stopping a proxy referenced by saved routes is refused until those routes are reassigned.
+
+The current implementation uses sing-box for additional sessions. Existing Xray profiles are converted only when their outbound options are in the supported conversion subset; unsupported transports/security settings fail explicitly. Additional sessions are Linux-only in this release. Local port allocation checks the configured primary ports, stats API port, other active sessions, and bind availability. The first additional pair is normally SOCKS5 10810 / HTTP 10811 because the primary defaults already occupy 10808 / 10809.
 
 ## Routing
 

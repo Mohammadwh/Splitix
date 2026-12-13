@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.2
+
+- Added a dedicated Multi-Proxy Manager tab to start and stop additional saved profiles without replacing the primary connection.
+- Each additional profile runs in its own sing-box process with independent loopback SOCKS5 and HTTP listeners; port pairs are allocated dynamically and checked for conflicts.
+- Preserved the primary default listeners (SOCKS5 10808 / HTTP 10809); additional pairs start at the next free ports (normally 10810 / 10811).
+- Extended Linux TUN routing to support multiple SOCKS5 upstreams, selectable per-app routes, and a selectable system default route to any active proxy or Direct.
+- Prevent stopping an additional proxy while saved system/application routing rules still reference it; unavailable saved proxy references now fail with a clear error.
+- Added cleanup detection for additional proxy processes that exit unexpectedly.
+- Added tests for port allocation, route selection, and unavailable/still-referenced proxy handling.
+
 ## 0.3.1
 
 - Extended OpenVPN import compatibility: TLS groups and certificate policies, inline certificate chains and fingerprints, multiple remotes, connection blocks, quoted arguments, BOM/CRLF, keepalive, MTU/MSS, and supported VPN routing/framing options.

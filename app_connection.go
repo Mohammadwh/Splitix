@@ -165,7 +165,17 @@ func (a *AppService) Connect(profileID string, mode string) error {
 		a.log("Activating Upstream TUN Mode [%s, MTU=%d -> %s:%d] with DNS (%s / %s)...",
 			platformEngineName(opts), opts.MTU, probe.ResolvedIP, upPort, settings.PrimaryDNS, settings.SecondaryDNS)
 		splitApps := effectiveSplitDriverApps(settings)
-		if err := a.tunMgr.StartWithUpstream("", probe.ResolvedIP, upPort, settings.SplitTunnelMode, splitApps, settings.PrimaryDNS, settings.SecondaryDNS); err != nil {
+		var startErr error
+		if runtime.GOOS == "linux" {
+			proxies, defaultRoute, appRoutes, routeErr := a.activeTunProxyRoutes(settings, "", mode)
+			if routeErr != nil {
+				return routeErr
+			}
+			startErr = a.tunMgr.StartWithRoutes("", proxies, defaultRoute, appRoutes, settings.SplitTunnelMode, splitApps, settings.PrimaryDNS, settings.SecondaryDNS)
+		} else {
+			startErr = a.tunMgr.StartWithUpstream("", probe.ResolvedIP, upPort, settings.SplitTunnelMode, splitApps, settings.PrimaryDNS, settings.SecondaryDNS)
+		}
+		if err := startErr; err != nil {
 			a.log("Failed to activate Upstream TUN mode: %v", err)
 			if cleanupErr := a.tunMgr.Stop(); cleanupErr != nil {
 				return fmt.Errorf("upstream TUN mode failed: %w; cleanup: %v", err, cleanupErr)
@@ -245,7 +255,18 @@ func (a *AppService) Connect(profileID string, mode string) error {
 			a.tunMgr.SetZeltunOptions(opts)
 			a.log("Activating TUN Mode [%s, MTU=%d] with DNS (%s / %s)...", platformEngineName(opts), opts.MTU, settings.PrimaryDNS, settings.SecondaryDNS)
 			splitApps := effectiveSplitDriverApps(settings)
-			if err := a.tunMgr.StartWithUpstream(profile.Server, "127.0.0.1", settings.SocksPort, settings.SplitTunnelMode, splitApps, settings.PrimaryDNS, settings.SecondaryDNS); err != nil {
+			var startErr error
+			if runtime.GOOS == "linux" {
+				proxies, defaultRoute, appRoutes, routeErr := a.activeTunProxyRoutes(settings, profileID, mode)
+				if routeErr != nil {
+					_ = a.stopLocalEngines()
+					return routeErr
+				}
+				startErr = a.tunMgr.StartWithRoutes(profile.Server, proxies, defaultRoute, appRoutes, settings.SplitTunnelMode, splitApps, settings.PrimaryDNS, settings.SecondaryDNS)
+			} else {
+				startErr = a.tunMgr.StartWithUpstream(profile.Server, "127.0.0.1", settings.SocksPort, settings.SplitTunnelMode, splitApps, settings.PrimaryDNS, settings.SecondaryDNS)
+			}
+			if err := startErr; err != nil {
 				a.log("Failed to activate TUN mode: %v", err)
 				cleanupErr := a.tunMgr.Stop()
 				_ = a.stopLocalEngines()
@@ -331,6 +352,7 @@ func (a *AppService) Connect(profileID string, mode string) error {
 		}()
 	}
 
+	go a.emitProxyList()
 	return nil
 }
 
@@ -344,7 +366,11 @@ func (a *AppService) Disconnect() error {
 func (a *AppService) disconnectLocked() error {
 	if !a.connected && !a.xrayMgr.IsRunning() && !a.nativeMgr.IsRunning() && !a.tunMgr.IsRunning() {
 		if runtime.GOOS == "linux" {
-			return sysproxy.ClearProxy()
+			if err := sysproxy.ClearProxy(); err != nil {
+				return err
+			}
+			go a.emitProxyList()
+			return nil
 		}
 		return nil
 	}
@@ -383,6 +409,7 @@ func (a *AppService) disconnectLocked() error {
 		a.app.Event.Emit("traffic:update", core.TrafficStats{})
 		a.app.Event.Emit("tun:stats", tun.ZeltunStats{})
 	}
+	go a.emitProxyList()
 
 	sysutil.TrimGoMemory()
 	return stopErr

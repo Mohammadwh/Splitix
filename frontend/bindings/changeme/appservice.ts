@@ -8,7 +8,7 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
+import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -35,14 +35,15 @@ export function AddSubscription(name: string, subURL: string): $CancellablePromi
  * BuildCustomProfile constructs a validated Profile object from form parameters.
  */
 export function BuildCustomProfile(params: core$0.CustomOutboundParams): $CancellablePromise<storage$0.Profile> {
-    return $Call.ByID(3499116746, params);
+    return $Call.ByID(3499116746, params).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
-/**
- * CheckForUpdates queries GitHub Releases for newer releases.
- */
 export function CheckForUpdates(): $CancellablePromise<$models.UpdateInfo | null> {
-    return $Call.ByID(3671876993);
+    return $Call.ByID(3671876993).then(($result: any) => {
+        return $$createType2($result);
+    });
 }
 
 /**
@@ -81,15 +82,13 @@ export function Disconnect(): $CancellablePromise<void> {
 }
 
 /**
- * DownloadAndInstallUpdate downloads and verifies a package; installation remains a separate user action.
+ * Compatibility method name: only downloads and verifies an Arch package.
+ * Installing must be a separate, explicit user action with pacman.
  */
 export function DownloadAndInstallUpdate(): $CancellablePromise<string> {
     return $Call.ByID(1278216179);
 }
 
-/**
- * GetAppVersion returns the active application version.
- */
 export function GetAppVersion(): $CancellablePromise<string> {
     return $Call.ByID(1407762303);
 }
@@ -104,43 +103,64 @@ export function GetConfigJSON(profileID: string): $CancellablePromise<string> {
 /**
  * GetProfiles returns all configured profiles.
  */
-export function GetProfiles(): $CancellablePromise<storage$0.Profile[] | null> {
-    return $Call.ByID(709657640);
+export function GetProfiles(): $CancellablePromise<storage$0.Profile[]> {
+    return $Call.ByID(709657640).then(($result: any) => {
+        return $$createType3($result);
+    });
 }
 
 /**
  * GetRunningApps lists active user-facing applications for Split Tunneling selection.
  */
-export function GetRunningApps(): $CancellablePromise<tun$0.ProcessAppInfo[] | null> {
-    return $Call.ByID(272382365);
+export function GetRunningApps(): $CancellablePromise<tun$0.ProcessAppInfo[]> {
+    return $Call.ByID(272382365).then(($result: any) => {
+        return $$createType5($result);
+    });
+}
+
+/**
+ * GetRunningProxies returns the primary connection and all independently started proxy sessions.
+ */
+export function GetRunningProxies(): $CancellablePromise<$models.RunningProxy[]> {
+    return $Call.ByID(2196006091).then(($result: any) => {
+        return $$createType7($result);
+    });
 }
 
 /**
  * GetSettings returns the current app settings.
  */
 export function GetSettings(): $CancellablePromise<storage$0.Settings> {
-    return $Call.ByID(3018893939);
+    return $Call.ByID(3018893939).then(($result: any) => {
+        return $$createType8($result);
+    });
 }
 
 /**
  * GetState returns the current application state.
  */
 export function GetState(): $CancellablePromise<$models.AppState> {
-    return $Call.ByID(800887515);
+    return $Call.ByID(800887515).then(($result: any) => {
+        return $$createType9($result);
+    });
 }
 
 /**
  * GetSubscriptions returns all subscriptions.
  */
-export function GetSubscriptions(): $CancellablePromise<storage$0.Subscription[] | null> {
-    return $Call.ByID(2592397016);
+export function GetSubscriptions(): $CancellablePromise<storage$0.Subscription[]> {
+    return $Call.ByID(2592397016).then(($result: any) => {
+        return $$createType11($result);
+    });
 }
 
 /**
  * GetTunStats returns live extended statistics from the active native Zeltun TUN core.
  */
 export function GetTunStats(): $CancellablePromise<tun$0.ZeltunStats> {
-    return $Call.ByID(3190701596);
+    return $Call.ByID(3190701596).then(($result: any) => {
+        return $$createType12($result);
+    });
 }
 
 /**
@@ -157,16 +177,12 @@ export function ImportFromClipboard(content: string): $CancellablePromise<number
     return $Call.ByID(3885186451, content);
 }
 
-/**
- * PingAllProfiles tests latency for all profiles concurrently using worker batching.
- */
-export function PingAllProfiles(): $CancellablePromise<{ [_ in string]?: number } | null> {
-    return $Call.ByID(2220585915);
+export function PingAllProfiles(): $CancellablePromise<{ [_ in string]?: number }> {
+    return $Call.ByID(2220585915).then(($result: any) => {
+        return $$createType13($result);
+    });
 }
 
-/**
- * PingProfile tests latency for an individual profile.
- */
 export function PingProfile(profileID: string): $CancellablePromise<number> {
     return $Call.ByID(1104802751, profileID);
 }
@@ -185,9 +201,6 @@ export function ResetNetwork(): $CancellablePromise<void> {
     return $Call.ByID(1597463053);
 }
 
-/**
- * RestartApp gracefully closes connections and restarts into the updated version.
- */
 export function RestartApp(): $CancellablePromise<void> {
     return $Call.ByID(2950999540);
 }
@@ -202,7 +215,7 @@ export function SaveSettings(settings: storage$0.Settings): $CancellablePromise<
 /**
  * SaveSplitTunnelConfig saves split tunneling mode and per-app routing rules.
  */
-export function SaveSplitTunnelConfig(mode: string, apps: string[] | null): $CancellablePromise<void> {
+export function SaveSplitTunnelConfig(mode: string, apps: string[]): $CancellablePromise<void> {
     return $Call.ByID(2473722997, mode, apps);
 }
 
@@ -228,10 +241,31 @@ export function ShowWindow(): $CancellablePromise<void> {
 }
 
 /**
+ * StartProfileProxy starts an additional profile without replacing the primary connection.
+ * Existing Xray share-link profiles are converted to the supported sing-box outbound subset
+ * so each additional session owns an independent process and independent local ports.
+ */
+export function StartProfileProxy(profileID: string): $CancellablePromise<$models.RunningProxy> {
+    return $Call.ByID(2921802105, profileID).then(($result: any) => {
+        return $$createType6($result);
+    });
+}
+
+/**
+ * StopProfileProxy stops only the selected additional session. A proxy cannot be stopped
+ * while saved TUN routes still point at it, preventing silent traffic blackholes on reconnect.
+ */
+export function StopProfileProxy(profileID: string): $CancellablePromise<void> {
+    return $Call.ByID(3564356537, profileID);
+}
+
+/**
  * TestUpstreamProxy checks reachability and SOCKS5 readiness for an external upstream proxy target.
  */
 export function TestUpstreamProxy(host: string, port: number): $CancellablePromise<tun$0.UpstreamTestResult> {
-    return $Call.ByID(327492609, host, port);
+    return $Call.ByID(327492609, host, port).then(($result: any) => {
+        return $$createType14($result);
+    });
 }
 
 /**
@@ -254,3 +288,20 @@ export function UpdateProfile(profile: storage$0.Profile): $CancellablePromise<v
 export function UpdateSubscription(subID: string): $CancellablePromise<void> {
     return $Call.ByID(280978694, subID);
 }
+
+// Private type creation functions
+const $$createType0 = storage$0.Profile.createFrom;
+const $$createType1 = $models.UpdateInfo.createFrom;
+const $$createType2 = $Create.Nullable($$createType1);
+const $$createType3 = $Create.Array($$createType0);
+const $$createType4 = tun$0.ProcessAppInfo.createFrom;
+const $$createType5 = $Create.Array($$createType4);
+const $$createType6 = $models.RunningProxy.createFrom;
+const $$createType7 = $Create.Array($$createType6);
+const $$createType8 = storage$0.Settings.createFrom;
+const $$createType9 = $models.AppState.createFrom;
+const $$createType10 = storage$0.Subscription.createFrom;
+const $$createType11 = $Create.Array($$createType10);
+const $$createType12 = tun$0.ZeltunStats.createFrom;
+const $$createType13 = $Create.Map($Create.Any, $Create.Any);
+const $$createType14 = tun$0.UpstreamTestResult.createFrom;

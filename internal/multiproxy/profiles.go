@@ -85,7 +85,7 @@ func isEndpoint(t string) bool {
 	return t == "wireguard" || t == "openvpn-client" || t == "openconnect"
 }
 func supported(t string) bool {
-	return isEndpoint(t) || t == "hysteria2" || t == "tuic" || t == "shadowsocks"
+	return isEndpoint(t) || t == "hysteria2" || t == "tuic" || t == "shadowsocks" || t == "vless" || t == "vmess" || t == "trojan"
 }
 
 // Native profiles are stored as a single typed sing-box object, never as a whole
@@ -107,7 +107,7 @@ func validateTLS(v any, t string) error {
 	case "openconnect":
 		allowed = "server_name peer_fingerprint certificate_authority client_certificate client_key client_key_password system_trust_disabled"
 	default:
-		allowed = "enabled server_name alpn certificate certificate_public_key_sha256 min_version max_version"
+		allowed = "enabled server_name alpn certificate certificate_public_key_sha256 min_version max_version insecure utls reality"
 	}
 	if err := fields(m, allowed); err != nil {
 		return err
@@ -134,6 +134,69 @@ func validateTLS(v any, t string) error {
 		if m["enabled"] != true {
 			return errors.New("TLS must be enabled")
 		}
+		if m["insecure"] == true {
+			return errors.New("insecure TLS is not supported")
+		}
+		if u, ok := m["utls"]; ok {
+			um := obj(u)
+			if um == nil {
+				return errors.New("invalid uTLS settings")
+			}
+			if err := fields(um, "enabled fingerprint"); err != nil {
+				return err
+			}
+			if um["enabled"] != true || str(um, "fingerprint") == "" {
+				return errors.New("uTLS requires an enabled fingerprint")
+			}
+		}
+		if r, ok := m["reality"]; ok {
+			rm := obj(r)
+			if rm == nil {
+				return errors.New("invalid REALITY settings")
+			}
+			if err := fields(rm, "enabled public_key short_id"); err != nil {
+				return err
+			}
+			if rm["enabled"] != true || str(rm, "public_key") == "" || str(rm, "short_id") == "" {
+				return errors.New("REALITY requires a public key and short ID")
+			}
+		}
+	}
+	return nil
+}
+
+func validateNativeTransport(v any) error {
+	if v == nil {
+		return nil
+	}
+	m := obj(v)
+	if m == nil {
+		return errors.New("invalid transport")
+	}
+	if err := fields(m, "type path headers service_name host max_early_data early_data_header_name"); err != nil {
+		return err
+	}
+	switch str(m, "type") {
+	case "ws":
+		if h, ok := m["headers"]; ok {
+			hm := obj(h)
+			if hm == nil {
+				return errors.New("invalid WebSocket headers")
+			}
+			if err := fields(hm, "Host"); err != nil {
+				return err
+			}
+			if v, ok := hm["Host"].(string); !ok || strings.ContainsAny(v, "\x00\r\n") {
+				return errors.New("invalid WebSocket Host header")
+			}
+		}
+	case "grpc":
+		if str(m, "service_name") == "" {
+			return errors.New("gRPC service_name is required")
+		}
+	case "httpupgrade":
+	default:
+		return errors.New("unsupported transport type")
 	}
 	return nil
 }
@@ -161,6 +224,12 @@ func Validate(m map[string]any) error {
 		allowed = "server server_port uuid password congestion_control udp_relay_mode heartbeat tls"
 	case "shadowsocks":
 		allowed = "server server_port method password"
+	case "vless":
+		allowed = "server server_port uuid flow tls transport packet_encoding"
+	case "vmess":
+		allowed = "server server_port uuid security alter_id tls transport packet_encoding"
+	case "trojan":
+		allowed = "server server_port password tls transport"
 	}
 	if err := fields(m, common+" "+allowed); err != nil {
 		return err
@@ -266,6 +335,52 @@ func Validate(m map[string]any) error {
 	case "shadowsocks":
 		if str(m, "password") == "" || str(m, "method") == "" {
 			return errors.New("Shadowsocks method and password are required")
+		}
+	case "vless":
+		if str(m, "uuid") == "" {
+			return errors.New("VLESS UUID is required")
+		}
+		if str(m, "flow") != "" && str(m, "flow") != "xtls-rprx-vision" {
+			return errors.New("unsupported VLESS flow")
+		}
+		if err := validateNativeTransport(m["transport"]); err != nil {
+			return err
+		}
+		if m["tls"] != nil {
+			if err := validateTLS(m["tls"], t); err != nil {
+				return err
+			}
+		}
+	case "vmess":
+		if str(m, "uuid") == "" {
+			return errors.New("VMess UUID is required")
+		}
+		security := str(m, "security")
+		if security != "" && security != "auto" && security != "none" && security != "zero" && security != "aes-128-gcm" && security != "chacha20-poly1305" {
+			return errors.New("unsupported VMess cipher")
+		}
+		if num(m["alter_id"]) != 0 {
+			return errors.New("VMess alter_id must be zero")
+		}
+		if err := validateNativeTransport(m["transport"]); err != nil {
+			return err
+		}
+		if m["tls"] != nil {
+			if err := validateTLS(m["tls"], t); err != nil {
+				return err
+			}
+		}
+	case "trojan":
+		if str(m, "password") == "" {
+			return errors.New("Trojan password is required")
+		}
+		if err := validateNativeTransport(m["transport"]); err != nil {
+			return err
+		}
+		if m["tls"] != nil {
+			if err := validateTLS(m["tls"], t); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

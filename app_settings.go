@@ -102,7 +102,10 @@ func (a *AppService) SaveSettings(settings storage.Settings) error {
 
 	driverApps := effectiveSplitDriverApps(settings)
 	oldDriverApps := effectiveSplitDriverApps(oldSettings)
-	if oldSettings.SplitTunnelMode != settings.SplitTunnelMode || !slices.Equal(oldDriverApps, driverApps) {
+	if oldSettings.SplitTunnelMode != settings.SplitTunnelMode ||
+		!slices.Equal(oldDriverApps, driverApps) ||
+		oldSettings.SplitSystemGateway != settings.SplitSystemGateway ||
+		oldSettings.SplitAppRoutes != settings.SplitAppRoutes {
 		a.tunMgr.UpdateSplitConfig(settings.SplitTunnelMode, driverApps)
 	}
 

@@ -124,6 +124,27 @@ func (t *TunManager) Start(serverHost string, socksPort int, mode string, apps [
 	return t.StartWithUpstream(serverHost, "127.0.0.1", socksPort, mode, apps, dns1, dns2)
 }
 func (t *TunManager) StartWithUpstream(serverHost, socksHost string, socksPort int, mode string, apps []string, dns1, dns2 string) error {
+	defaultRoute := "proxy:default"
+	appRoutes := map[string]string(nil)
+	if mode == "whitelist" {
+		defaultRoute = "direct"
+		appRoutes = make(map[string]string, len(apps))
+		for _, app := range apps {
+			appRoutes[app] = "proxy:default"
+		}
+	} else if mode == "blacklist" {
+		appRoutes = make(map[string]string, len(apps))
+		for _, app := range apps {
+			appRoutes[app] = "direct"
+		}
+	}
+	return t.StartWithRoutes(serverHost, []ProxyEndpoint{{ID: "default", Host: socksHost, Port: socksPort}}, defaultRoute, appRoutes, mode, apps, dns1, dns2)
+}
+
+// StartWithRoutes activates TUN with multiple independent SOCKS5 upstreams and
+// per-application destinations. Only validated loopback proxy endpoints are
+// passed to the privileged helper; the helper still owns the routing process.
+func (t *TunManager) StartWithRoutes(serverHost string, proxies []ProxyEndpoint, defaultRoute string, appRoutes map[string]string, mode string, apps []string, dns1, dns2 string) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if os.Geteuid() == 0 {
@@ -137,9 +158,16 @@ func (t *TunManager) StartWithUpstream(serverHost, socksHost string, socksPort i
 			return err
 		}
 	}
-	ip, _, _, err := ResolveUpstreamTarget(socksHost, socksPort)
-	if err != nil {
-		return err
+	if len(proxies) == 0 || len(proxies) > 16 {
+		return errors.New("TUN requires 1–16 active proxy endpoints")
+	}
+	resolved := make([]linuxtun.ProxyEndpoint, 0, len(proxies))
+	for _, p := range proxies {
+		ip, _, _, err := ResolveUpstreamTarget(p.Host, p.Port)
+		if err != nil {
+			return fmt.Errorf("proxy %s: %w", p.ID, err)
+		}
+		resolved = append(resolved, linuxtun.ProxyEndpoint{ID: p.ID, Host: ip, Port: p.Port})
 	}
 	self, err := os.Executable()
 	if err != nil {
@@ -152,10 +180,13 @@ func (t *TunManager) StartWithUpstream(serverHost, socksHost string, socksPort i
 	if mtu < 1280 {
 		mtu = 1280
 	}
-	req := linuxtun.Request{UID: uint32(os.Getuid()), ClientPath: self, SocksHost: ip, SocksPort: socksPort,
+	req := linuxtun.Request{
+		UID: uint32(os.Getuid()), ClientPath: self, Proxies: resolved,
+		DefaultRoute: defaultRoute, AppRoutes: appRoutes,
 		Mode: mode, Apps: append([]string(nil), apps...), MTU: mtu, PrimaryDNS: dns1,
 		BypassLAN: t.options.BypassLan, BlockQUIC: t.options.BlockQuic, BlockIPv6: t.options.BlockIpv6,
-		CleanDNS: t.options.CleanDns, StrictRoute: t.options.StrictAntiLeak, Sniff: t.options.SniSniff}
+		CleanDNS: t.options.CleanDns, StrictRoute: t.options.StrictAntiLeak, Sniff: t.options.SniSniff,
+	}
 	if err = req.Validate(); err != nil {
 		return err
 	}
@@ -198,7 +229,6 @@ func (t *TunManager) StartWithUpstream(serverHost, socksHost string, socksPort i
 		s.err = cmd.Wait()
 		close(s.done)
 	}()
-	// Small request is delivered over stdin; keep the pipe open for lifetime supervision.
 	writeResult := make(chan error, 1)
 	go func() { _, e := input.Write(append(data, '\n')); writeResult <- e }()
 	select {
@@ -228,6 +258,7 @@ func (t *TunManager) StartWithUpstream(serverHost, socksHost string, socksPort i
 		return errors.New("TUN authorization or startup timed out; close any pending administrator prompt")
 	}
 }
+
 func (t *TunManager) stopLocked() error {
 	if t.session == nil {
 		return nil

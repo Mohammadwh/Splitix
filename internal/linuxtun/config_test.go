@@ -34,7 +34,7 @@ func TestConfigRules(t *testing.T) {
 			if err = json.Unmarshal(b, &cfg); err != nil {
 				t.Fatal(err)
 			}
-			want := "proxy"
+			want := "proxy-default"
 			if mode == "whitelist" {
 				want = "direct"
 			}
@@ -90,5 +90,71 @@ func TestEmptyWhitelist(t *testing.T) {
 	}
 	if !strings.Contains(string(b), "\"final\": \"direct\"") {
 		t.Fatal("empty whitelist must remain direct")
+	}
+}
+
+func TestMultiProxyAppRouting(t *testing.T) {
+	r := request()
+	r.Proxies = []ProxyEndpoint{
+		{ID: "default", Host: "127.0.0.1", Port: 10808},
+		{ID: "org-vpn", Host: "127.0.0.1", Port: 10810},
+	}
+	r.SocksHost, r.SocksPort = "", 0
+	r.DefaultRoute = "direct"
+	r.AppRoutes = map[string]string{
+		"/usr/bin/ssh":     "proxy:org-vpn",
+		"/usr/bin/firefox": "proxy:default",
+		"steam":            "direct",
+	}
+	b, err := BuildConfig(r, []string{"/usr/bin/splitix-proxy"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Outbounds []map[string]any
+		Route     struct {
+			Final string
+			Rules []map[string]any
+		}
+	}
+	if err := json.Unmarshal(b, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Route.Final != "direct" {
+		t.Fatalf("unexpected default route: %s", cfg.Route.Final)
+	}
+	seen := map[string]bool{}
+	for _, o := range cfg.Outbounds {
+		seen[o["tag"].(string)] = true
+	}
+	if !seen["proxy-default"] || !seen["proxy-org-vpn"] {
+		t.Fatalf("missing per-proxy outbounds: %+v", seen)
+	}
+	if !strings.Contains(string(b), "proxy-org-vpn") || !strings.Contains(string(b), "proxy-default") {
+		t.Fatal("application route targets missing")
+	}
+	if engine := os.Getenv("SPLITIX_TEST_ENGINE"); engine != "" {
+		path := filepath.Join(t.TempDir(), "config.json")
+		if err := os.WriteFile(path, b, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command(engine, "check", "-c", path).CombinedOutput(); err != nil {
+			t.Fatalf("sing-box check: %v\n%s", err, out)
+		}
+	}
+}
+
+func TestRejectUnavailableMultiProxyRoute(t *testing.T) {
+	r := request()
+	r.Proxies = []ProxyEndpoint{{ID: "default", Host: "127.0.0.1", Port: 10808}}
+	r.SocksHost, r.SocksPort = "", 0
+	r.DefaultRoute = "proxy:missing"
+	if _, err := BuildConfig(r, nil); err == nil {
+		t.Fatal("accepted missing default proxy")
+	}
+	r.DefaultRoute = "direct"
+	r.AppRoutes = map[string]string{"/usr/bin/ssh": "proxy:missing"}
+	if _, err := BuildConfig(r, nil); err == nil {
+		t.Fatal("accepted missing app proxy")
 	}
 }

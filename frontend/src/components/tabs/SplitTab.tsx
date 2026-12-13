@@ -18,19 +18,20 @@ import {
 import { POPULAR_PRESETS } from '../../constants/presets';
 import { getAppVisual } from '../../utils/formatters';
 import type { Settings } from '../../../bindings/changeme/internal/storage/models';
-import type { WirePath, WireEndpoint } from '../../types';
+import type { WirePath, WireEndpoint, RouteTarget, RunningProxyInfo } from '../../types';
 
 interface SplitTabProps {
   settings: Settings;
   connected?: boolean;
-  systemGateway: 'vpn' | 'direct';
-  appRoutes: Record<string, 'vpn' | 'direct'>;
+  systemGateway: RouteTarget;
+  appRoutes: Record<string, RouteTarget>;
+  runningProxies: RunningProxyInfo[];
   mode: string;
   isActive?: boolean;
   onSwitchToTun?: () => void;
   applyVisualRouting: (
-    newSystemGateway: 'vpn' | 'direct',
-    newAppRoutes: Record<string, 'vpn' | 'direct'>,
+    newSystemGateway: RouteTarget,
+    newAppRoutes: Record<string, RouteTarget>,
     appsList: string[]
   ) => Promise<void>;
   onSelectExe: () => void;
@@ -147,6 +148,7 @@ export const SplitTab: React.FC<SplitTabProps> = React.memo(({
   connected = false,
   systemGateway,
   appRoutes,
+  runningProxies,
   mode,
   isActive = true,
   onSwitchToTun,
@@ -158,8 +160,7 @@ export const SplitTab: React.FC<SplitTabProps> = React.memo(({
 }) => {
   const canvasRef = useRef<HTMLDivElement>(null);
   const appsScrollRef = useRef<HTMLDivElement>(null);
-  const vpnDotRef = useRef<HTMLDivElement>(null);
-  const directDotRef = useRef<HTMLDivElement>(null);
+  const gatewayDotRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const systemDotRef = useRef<HTMLDivElement>(null);
   const appDotRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const dragOverlayRef = useRef<DragWireHandle>(null);
@@ -193,46 +194,45 @@ export const SplitTab: React.FC<SplitTabProps> = React.memo(({
     return map;
   }, [configuredApps]);
 
+  const firstProxyTarget: RouteTarget = runningProxies.length
+    ? ('proxy:' + (runningProxies.find((p) => p.isDefault)?.id || runningProxies[0].id)) as RouteTarget
+    : 'direct';
+
+  const routeName = (target: RouteTarget) => {
+    if (target === 'direct') return 'Direct';
+    const id = target.slice('proxy:'.length);
+    const proxy = runningProxies.find((p) => p.id === id);
+    return proxy ? proxy.name : 'Unavailable proxy';
+  };
+
   const updateWires = useCallback(() => {
     const canvasEl = canvasRef.current;
-    const vpnDot = vpnDotRef.current;
-    const directDot = directDotRef.current;
-    if (!canvasEl || !vpnDot || !directDot) return;
-
-    // Batch all DOM geometry reads before computing SVG paths to avoid layout thrashing
+    if (!canvasEl) return;
     const canvasRect = canvasEl.getBoundingClientRect();
     if (canvasRect.width === 0 || canvasRect.height === 0) return;
 
-    const vpnRect = vpnDot.getBoundingClientRect();
-    const directRect = directDot.getBoundingClientRect();
+    const centers = new Map<string, { x: number; y: number }>();
+    for (const proxy of runningProxies) {
+      const target = 'proxy:' + proxy.id;
+      const dot = gatewayDotRefs.current.get(target);
+      if (!dot) continue;
+      const rect = dot.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        centers.set(target, { x: rect.left + rect.width / 2 - canvasRect.left, y: rect.top + rect.height / 2 - canvasRect.top });
+      }
+    }
+    const directDot = gatewayDotRefs.current.get('direct');
+    if (directDot) {
+      const rect = directDot.getBoundingClientRect();
+      centers.set('direct', { x: rect.left + rect.width / 2 - canvasRect.left, y: rect.top + rect.height / 2 - canvasRect.top });
+    }
+
     const systemDot = systemDotRef.current;
     const sysRect = systemDot ? systemDot.getBoundingClientRect() : null;
     const scrollContainer = appsScrollRef.current;
     const scrollRect = scrollContainer ? scrollContainer.getBoundingClientRect() : null;
-
-    const dotRects: Array<{ appPath: string; rect: DOMRect }> = [];
-    if (scrollRect) {
-      for (const appPath of configuredApps) {
-        const dot = appDotRefs.current.get(appPath);
-        if (dot) {
-          dotRects.push({ appPath, rect: dot.getBoundingClientRect() });
-        }
-      }
-    }
-
-    const vpnCenter = {
-      x: vpnRect.left + vpnRect.width / 2 - canvasRect.left,
-      y: vpnRect.top + vpnRect.height / 2 - canvasRect.top,
-    };
-
-    const directCenter = {
-      x: directRect.left + directRect.width / 2 - canvasRect.left,
-      y: directRect.top + directRect.height / 2 - canvasRect.top,
-    };
-
     const endpoints: WireEndpoint[] = [];
 
-    // 1. My System Wire
     if (sysRect && sysRect.width > 0 && sysRect.height > 0) {
       endpoints.push({
         id: 'system',
@@ -242,57 +242,46 @@ export const SplitTab: React.FC<SplitTabProps> = React.memo(({
       });
     }
 
-    // 2. Configured Apps Wires (Only if visible within scroll viewport)
     if (scrollRect) {
-      for (const { appPath, rect: dotRect } of dotRects) {
-        const isVisible =
-          dotRect.bottom >= scrollRect.top - 4 && dotRect.top <= scrollRect.bottom + 4;
-        if (isVisible && dotRect.width > 0 && dotRect.height > 0) {
-          const target = appRoutes[appPath] || (systemGateway === 'vpn' ? 'direct' : 'vpn');
-          endpoints.push({
-            id: appPath,
-            target,
-            x1: dotRect.left + dotRect.width / 2 - canvasRect.left,
-            y1: dotRect.top + dotRect.height / 2 - canvasRect.top,
-          });
-        }
+      for (const appPath of configuredApps) {
+        const dot = appDotRefs.current.get(appPath);
+        if (!dot) continue;
+        const rect = dot.getBoundingClientRect();
+        const visible = rect.bottom >= scrollRect.top - 4 && rect.top <= scrollRect.bottom + 4;
+        if (!visible || rect.width <= 0 || rect.height <= 0) continue;
+        endpoints.push({
+          id: appPath,
+          target: appRoutes[appPath] || (systemGateway === 'direct' ? firstProxyTarget : 'direct'),
+          x1: rect.left + rect.width / 2 - canvasRect.left,
+          y1: rect.top + rect.height / 2 - canvasRect.top,
+        });
       }
     }
 
-    // Group endpoints by target to calculate smooth fan-out offsets along gateway dock
-    const vpnEndpoints = endpoints.filter((e) => e.target === 'vpn');
-    const directEndpoints = endpoints.filter((e) => e.target === 'direct');
+    const groups = new Map<string, WireEndpoint[]>();
+    for (const endpoint of endpoints) {
+      if (!centers.has(endpoint.target)) continue;
+      const list = groups.get(endpoint.target) || [];
+      list.push(endpoint);
+      groups.set(endpoint.target, list);
+    }
 
-    const computePaths = (
-      list: WireEndpoint[],
-      centerPos: { x: number; y: number },
-      target: 'vpn' | 'direct'
-    ) => {
-      const count = list.length;
-      if (count === 0) return [];
-      const maxSpread = Math.min(26, (count - 1) * 3.5);
-
-      return list.map((ep, idx) => {
-        const offsetY = count <= 1 ? 0 : -maxSpread / 2 + (idx / (count - 1)) * maxSpread;
-        const targetX = centerPos.x;
-        const targetY = centerPos.y + offsetY;
-        const dx = Math.max(16, (targetX - ep.x1) * 0.52);
-        const pathD = `M ${ep.x1} ${ep.y1} C ${ep.x1 + dx} ${ep.y1}, ${targetX - dx} ${targetY}, ${targetX} ${targetY}`;
-        return {
-          id: ep.id,
-          target,
-          pathD,
-        };
+    const newPaths: WirePath[] = [];
+    for (const [target, list] of groups) {
+      const center = centers.get(target)!;
+      const spread = Math.min(26, (list.length - 1) * 3.5);
+      list.forEach((endpoint, index) => {
+        const offset = list.length <= 1 ? 0 : -spread / 2 + (index / (list.length - 1)) * spread;
+        const dx = Math.max(16, (center.x - endpoint.x1) * 0.52);
+        const y = center.y + offset;
+        const pathD = 'M ' + endpoint.x1 + ' ' + endpoint.y1 + ' C ' +
+          (endpoint.x1 + dx) + ' ' + endpoint.y1 + ', ' +
+          (center.x - dx) + ' ' + y + ', ' + center.x + ' ' + y;
+        newPaths.push({ id: endpoint.id, target: endpoint.target, pathD });
       });
-    };
-
-    const newPaths = [
-      ...computePaths(vpnEndpoints, vpnCenter, 'vpn'),
-      ...computePaths(directEndpoints, directCenter, 'direct'),
-    ];
-
+    }
     setWirePaths((prev) => (areWirePathsEqual(prev, newPaths) ? prev : newPaths));
-  }, [systemGateway, appRoutes, configuredApps]);
+  }, [systemGateway, appRoutes, configuredApps, runningProxies, firstProxyTarget]);
 
   const isActiveRef = useRef(isActive);
   isActiveRef.current = isActive;
@@ -355,13 +344,13 @@ export const SplitTab: React.FC<SplitTabProps> = React.memo(({
   }, [scheduleWireUpdate]);
 
   const handleToggleSystem = () => {
-    const next: 'vpn' | 'direct' = systemGateway === 'vpn' ? 'direct' : 'vpn';
+    const next: RouteTarget = systemGateway === 'direct' ? firstProxyTarget : 'direct';
     applyVisualRouting(next, appRoutes, configuredApps);
   };
 
   const handleToggleApp = (appPath: string) => {
-    const current = appRoutes[appPath] || (systemGateway === 'vpn' ? 'direct' : 'vpn');
-    const next: 'vpn' | 'direct' = current === 'vpn' ? 'direct' : 'vpn';
+    const current = appRoutes[appPath] || (systemGateway === 'direct' ? firstProxyTarget : 'direct');
+    const next: RouteTarget = current === 'direct' ? firstProxyTarget : 'direct';
     const updated = { ...appRoutes, [appPath]: next };
     applyVisualRouting(systemGateway, updated, configuredApps);
   };
@@ -409,7 +398,7 @@ export const SplitTab: React.FC<SplitTabProps> = React.memo(({
     };
   }, [handleCanvasMouseUp, handleDragMouseMove]);
 
-  const handleConnectToGateway = (target: 'vpn' | 'direct') => {
+  const handleConnectToGateway = (target: RouteTarget) => {
     if (!selectedSourceId) return;
     if (selectedSourceId === 'system') {
       applyVisualRouting(target, appRoutes, configuredApps);
@@ -569,13 +558,10 @@ export const SplitTab: React.FC<SplitTabProps> = React.memo(({
           <g>
             {wirePaths.map(({ id, target, pathD }) => {
               const isSelected = selectedSourceId === id;
-              const isVpn = target === 'vpn';
-              const strokeColor = isVpn ? '#a398ff' : '#4cddb2';
-              const bgStroke = isVpn
-                ? isSelected
-                  ? 'rgba(255, 255, 255, 0.34)'
-                  : 'rgba(255, 255, 255, 0.16)'
-                : 'rgba(161, 161, 170, 0.1)';
+              const palette = ['#a398ff', '#67b7ff', '#f0abfc', '#fbbf24', '#5eead4', '#fb7185'];
+              const proxyIndex = runningProxies.findIndex((proxy) => target === 'proxy:' + proxy.id);
+              const strokeColor = target === 'direct' ? '#4cddb2' : palette[Math.max(0, proxyIndex) % palette.length];
+              const bgStroke = isSelected ? 'rgba(255, 255, 255, 0.34)' : (target === 'direct' ? 'rgba(161, 161, 170, 0.1)' : 'rgba(255, 255, 255, 0.16)');
 
               return (
                 <g key={id}>
@@ -614,16 +600,16 @@ export const SplitTab: React.FC<SplitTabProps> = React.memo(({
             className={`contain-row h-[48px] mr-4 p-2 rounded-xl relative group cursor-pointer shrink-0 border flex items-center justify-between ${
               selectedSourceId === 'system'
                 ? 'bg-white/[0.12] border-white/75 shadow-[0_0_14px_rgba(255,255,255,0.16)]'
-                : systemGateway === 'vpn'
+                : systemGateway !== 'direct'
                 ? 'bg-white/[0.08] border-white/30 shadow-[0_0_12px_rgba(255,255,255,0.06)]'
                 : 'bg-white/[0.03] border-white/10 hover:border-white/20'
             }`}
-            title="Click card to toggle route between VPN & Direct"
+            title="Click to toggle Direct or the primary proxy; drag to choose any proxy"
           >
             <div className="flex items-center space-x-2 min-w-0 flex-1 pr-1.5">
               <div
                 className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 border ${
-                  systemGateway === 'vpn'
+                  systemGateway !== 'direct'
                     ? 'bg-white/10 border-white/25 text-white'
                     : 'bg-white/5 border-white/10 text-zinc-400'
                 }`}
@@ -639,12 +625,12 @@ export const SplitTab: React.FC<SplitTabProps> = React.memo(({
             <div className="shrink-0">
               <span
                 className={`text-[8px] font-mono px-1.5 py-0.5 rounded font-bold uppercase border ${
-                  systemGateway === 'vpn'
+                  systemGateway !== 'direct'
                     ? 'bg-white text-black border-white'
                     : 'bg-white/10 text-zinc-400 border-white/10'
                 }`}
               >
-                {systemGateway === 'vpn' ? 'VPN' : 'DIRECT'}
+                {routeName(systemGateway)}
               </span>
             </div>
 
@@ -653,7 +639,7 @@ export const SplitTab: React.FC<SplitTabProps> = React.memo(({
               ref={systemDotRef}
               id="dot-source-system"
               className={`absolute -right-1.5 top-1/2 -translate-y-1/2 z-10 w-3 h-3 rounded-full border-2 border-[#0b0c10] shadow-md ${
-                systemGateway === 'vpn' ? 'bg-white ring-2 ring-white/50' : 'bg-zinc-500 ring-2 ring-white/20'
+                systemGateway !== 'direct' ? 'bg-white ring-2 ring-white/50' : 'bg-zinc-500 ring-2 ring-white/20'
               }`}
             />
           </div>
@@ -680,8 +666,8 @@ export const SplitTab: React.FC<SplitTabProps> = React.memo(({
               </div>
             ) : (
               appItems.map(({ appPath, visual, baseName }, idx) => {
-                const currentRoute = appRoutes[appPath] || (systemGateway === 'vpn' ? 'direct' : 'vpn');
-                const isVpn = currentRoute === 'vpn';
+                const currentRoute = appRoutes[appPath] || (systemGateway === 'direct' ? firstProxyTarget : 'direct');
+                const isVpn = currentRoute !== 'direct';
                 const isSelected = selectedSourceId === appPath;
 
                 return (
@@ -696,7 +682,7 @@ export const SplitTab: React.FC<SplitTabProps> = React.memo(({
                         ? 'bg-white/[0.08] border-white/25 hover:border-white/40 text-white'
                         : 'bg-white/[0.03] border-white/10 hover:border-white/20 text-zinc-300'
                     }`}
-                    title="Click card to toggle between VPN & Direct"
+                    title="Click to toggle Direct or primary proxy; drag to choose another proxy"
                   >
                     {/* Left: Icon + Text */}
                     <div className="flex items-center space-x-2 min-w-0 flex-1 pr-1.5">
@@ -734,7 +720,7 @@ export const SplitTab: React.FC<SplitTabProps> = React.memo(({
                             : 'bg-white/10 text-zinc-400 border-white/10'
                         }`}
                       >
-                        {isVpn ? 'VPN' : 'DIRECT'}
+                        {routeName(currentRoute)}
                       </span>
 
                       <button
@@ -773,59 +759,72 @@ export const SplitTab: React.FC<SplitTabProps> = React.memo(({
         {/* Center Spacer for Bezier Wires */}
         <div className="flex-1 pointer-events-none" />
 
-        {/* Right Column: 2 Fixed Gateways (VPN Tunnel & Direct Internet) */}
-        <div className="w-[94px] h-full flex flex-col justify-around py-5 pr-2 z-10 shrink-0">
-          {/* VPN Tunnel Gateway Node */}
-          <div
-            id="node-gateway-vpn"
-            onClick={() => handleConnectToGateway('vpn')}
-            onMouseUp={() => handleConnectToGateway('vpn')}
-            className="p-2 rounded-2xl border cursor-pointer relative bg-white/[0.07] hover:bg-white/[0.12] border-white/25 hover:border-white/45 shadow-[0_0_20px_rgba(255,255,255,0.08)] flex flex-col items-center text-center space-y-1 group will-change-transform transition-transform duration-150 active:scale-[0.98]"
-            title="Click to route selected traffic to VPN Tunnel"
-          >
-            {/* Left Connection Dock Socket */}
-            <div
-              ref={vpnDotRef}
-              id="dot-gateway-vpn"
-              className="absolute -left-1.5 top-1/2 -translate-y-1/2 w-3 h-8 rounded-full border-2 border-[#0b0c10] bg-white ring-2 ring-white/50 shadow-md group-hover:scale-110"
-            />
-
-            <div className="w-7 h-7 rounded-xl bg-white/15 border border-white/30 text-white flex items-center justify-center shadow-inner">
-              <Zap className="w-3.5 h-3.5" />
+        {/* Right Column: one gateway per running proxy plus Direct */}
+        <div className="w-[118px] h-full flex flex-col justify-center gap-2 py-3 pr-2 z-10 shrink-0 overflow-y-auto no-scrollbar">
+          {runningProxies.map((proxy, index) => {
+            const target: RouteTarget = `proxy:${proxy.id}`;
+            const palette = ['#a398ff', '#67b7ff', '#f0abfc', '#fbbf24', '#5eead4', '#fb7185'];
+            const color = palette[index % palette.length];
+            const selectedRoute = selectedSourceId === 'system'
+              ? systemGateway
+              : selectedSourceId
+                ? (appRoutes[selectedSourceId] || (systemGateway === 'direct' ? firstProxyTarget : 'direct'))
+                : '';
+            const isSelectedGateway = selectedRoute === target;
+            return (
+              <div
+                key={proxy.id}
+                id={'node-gateway-' + proxy.id}
+                onClick={() => handleConnectToGateway(target)}
+                onMouseUp={() => handleConnectToGateway(target)}
+                className={'p-2 rounded-xl border cursor-pointer relative flex flex-col items-center text-center space-y-1 group transition-colors ' + (isSelectedGateway ? 'bg-white/[0.12] border-white/45' : 'bg-white/[0.04] border-white/10 hover:bg-white/[0.08] hover:border-white/25')}
+                title={'Route selected traffic through ' + proxy.name}
+              >
+                <div
+                  ref={(el) => { if (el) gatewayDotRefs.current.set(target, el); else gatewayDotRefs.current.delete(target); }}
+                  id={'dot-gateway-' + proxy.id}
+                  className="absolute -left-1.5 top-1/2 -translate-y-1/2 w-3 h-7 rounded-full border-2 border-[#0b0c10] shadow-md"
+                  style={{ backgroundColor: color, boxShadow: '0 0 0 2px ' + color + '55' }}
+                />
+                <div className="w-7 h-7 rounded-lg border flex items-center justify-center" style={{ color, backgroundColor: color + '18', borderColor: color + '55' }}>
+                  <Zap className="w-3.5 h-3.5" />
+                </div>
+                <div className="w-full min-w-0">
+                  <div className="text-[9.5px] font-bold text-white truncate" title={proxy.name}>{proxy.name}</div>
+                  <div className="text-[7.5px] text-zinc-400 font-mono truncate">SOCKS5 :{proxy.socksPort}</div>
+                </div>
+              </div>
+            );
+          })}
+          {runningProxies.length === 0 && (
+            <div className="rounded-xl border border-dashed border-white/10 p-2 text-center text-[8px] text-zinc-500">
+              No active proxies. Start one in Proxy Manager.
             </div>
-            <div>
-              <div className="text-[10.5px] font-bold text-white tracking-tight">VPN Tunnel</div>
-              <div className="text-[8px] text-zinc-400 font-medium">Encrypted</div>
-            </div>
-          </div>
-
-          {/* Direct Internet Gateway Node */}
+          )}
           <div
             id="node-gateway-direct"
             onClick={() => handleConnectToGateway('direct')}
             onMouseUp={() => handleConnectToGateway('direct')}
-            className="p-2 rounded-2xl border cursor-pointer relative bg-white/[0.03] hover:bg-white/[0.07] border-white/10 hover:border-white/25 shadow-sm flex flex-col items-center text-center space-y-1 group will-change-transform transition-transform duration-150 active:scale-[0.98]"
-            title="Click to route selected traffic directly to Internet"
+            className="p-2 rounded-xl border cursor-pointer relative bg-white/[0.03] hover:bg-white/[0.07] border-white/10 hover:border-white/25 shadow-sm flex flex-col items-center text-center space-y-1 group transition-colors"
+            title="Route selected traffic directly to the network"
           >
-            {/* Left Connection Dock Socket */}
             <div
-              ref={directDotRef}
+              ref={(el) => { if (el) gatewayDotRefs.current.set('direct', el); else gatewayDotRefs.current.delete('direct'); }}
               id="dot-gateway-direct"
-              className="absolute -left-1.5 top-1/2 -translate-y-1/2 w-3 h-8 rounded-full border-2 border-[#0b0c10] bg-zinc-500 ring-2 ring-white/20 shadow-md group-hover:scale-110"
+              className="absolute -left-1.5 top-1/2 -translate-y-1/2 w-3 h-7 rounded-full border-2 border-[#0b0c10] bg-zinc-500 ring-2 ring-white/20 shadow-md group-hover:scale-110"
             />
-
-            <div className="w-7 h-7 rounded-xl bg-white/5 border border-white/10 text-zinc-400 flex items-center justify-center shadow-inner">
+            <div className="w-7 h-7 rounded-lg bg-white/5 border border-white/10 text-zinc-400 flex items-center justify-center shadow-inner">
               <Globe className="w-3.5 h-3.5" />
             </div>
             <div>
-              <div className="text-[10.5px] font-bold text-zinc-300 tracking-tight">Direct Net</div>
-              <div className="text-[8px] text-zinc-500 font-medium">Bypass ISP</div>
+              <div className="text-[10px] font-bold text-zinc-300 tracking-tight">Direct</div>
+              <div className="text-[8px] text-zinc-500 font-medium">Local network</div>
             </div>
           </div>
         </div>
       </div>
     </div>
-    </div>
+  </div>
   );
 });
 

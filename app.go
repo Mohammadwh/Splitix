@@ -39,6 +39,8 @@ type AppService struct {
 	updaterCancel   context.CancelFunc
 	updaterHours    int
 	apiPort         int
+	multiProxyMu    sync.Mutex
+	multiProxies    map[string]*multiProxySession
 }
 
 func (a *AppService) statsAPIPort() int {
@@ -52,9 +54,10 @@ func (a *AppService) statsAPIPort() int {
 func NewAppService() *AppService {
 	store, _ := storage.NewStore()
 	return &AppService{
-		store:   store,
-		xrayMgr: core.NewXrayManager(),
-		tunMgr:  tun.NewTunManager(),
+		store:        store,
+		xrayMgr:      core.NewXrayManager(),
+		tunMgr:       tun.NewTunManager(),
+		multiProxies: make(map[string]*multiProxySession),
 	}
 }
 
@@ -94,6 +97,7 @@ func (a *AppService) ServiceShutdown() error {
 	a.log("Shutting down - cleaning up proxies and TUN routes")
 	a.syncPeriodicUpdateChecker(false, 0)
 	_ = a.Disconnect()
+	_ = a.stopAllMultiProxies()
 	if a.store != nil {
 		_ = a.store.Flush()
 	}
@@ -108,6 +112,7 @@ func (a *AppService) listenForKillSignals() {
 	select {
 	case <-c:
 		_ = a.Disconnect()
+		_ = a.stopAllMultiProxies()
 		if a.app != nil {
 			a.app.Quit()
 		}
@@ -136,6 +141,9 @@ func (a *AppService) statsLoop() {
 		case <-a.ctx.Done():
 			return
 		case <-ticker.C:
+			if runtime.GOOS == "linux" {
+				a.pruneStoppedMultiProxies()
+			}
 			a.mu.RLock()
 			isConnected := a.connected
 			a.mu.RUnlock()

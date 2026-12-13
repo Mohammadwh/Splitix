@@ -1,10 +1,18 @@
-# Splitix for Linux — 0.3.1
+# Splitix for Linux — 0.3.2
 
 A native Linux adaptation of Byp, retaining its visual routing interface and embedded Xray core. Original Byp copyright and Business Source License 1.1 remain applicable (see LICENSE and upstream README). This is a development/testing build, not a verified production release. Obtain any required permission before distribution; do not imply that changing the name changes the license. sing-box is a separately installed distribution dependency.
 
 ## Install on CachyOS / Arch Linux
 
 Install the local .pkg.tar.zst from the releases directory using pacman -U as an administrator in your own terminal. The package declares sing-box >= 1.14, GTK3, WebKitGTK 4.1, Polkit, iproute2, nftables and OpenSSL. A working desktop Polkit authentication agent is needed for graphical TUN authorization. Launch Splitix from the application menu or run splitix. Do not run the graphical application as root.
+
+## Multi-Proxy Manager (0.3.2)
+
+The Proxies tab starts additional saved profiles without replacing the primary connection. Each extra profile runs in a separate unprivileged sing-box process and owns independent loopback SOCKS5 and HTTP listeners. The primary profile keeps its configured ports (defaults: SOCKS5 10808 and HTTP 10809); additional ports are allocated as free adjacent pairs, normally 10810/10811 for the first extra profile. A port is rechecked by the engine before binding.
+
+In Split Tunnel, each active proxy appears as a separate routing destination alongside Direct. Set the system default route and individual application routes independently. When TUN is already active, starting another proxy does not silently reconfigure its live route table; reconnect TUN to apply newly added or changed destinations. A proxy cannot be stopped while saved system/application rules still reference it; reassign those routes first. Extra sessions are stopped on application shutdown. If an engine exits unexpectedly, the session is removed from the running list and a log message indicates that saved routes need reassignment.
+
+Additional profiles are currently supported on Linux only. Existing Xray share-link profiles are converted to the supported sing-box outbound subset; unsupported or security-sensitive settings are rejected. This feature has unit/configuration coverage but live multi-upstream TUN forwarding on the user's real network must be tested before treating it as production-validated.
 
 ## Operating modes
 

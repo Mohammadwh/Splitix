@@ -41,6 +41,9 @@ import {
   faPenToSquare,
   faCopy,
   faBoxesPacking,
+  faPlay,
+  faStop,
+  faNetworkWired,
 } from '@fortawesome/free-solid-svg-icons';
 import { faObjectUngroup } from '@fortawesome/free-regular-svg-icons';
 
@@ -126,6 +129,9 @@ export const ObjectUngroup = createIcon(faObjectUngroup, 'ObjectUngroup');
 export const Edit = createIcon(faPenToSquare, 'Edit');
 export const Copy = createIcon(faCopy, 'Copy');
 export const BoxesPacking = createIcon(faBoxesPacking, 'BoxesPacking');
+export const Play = createIcon(faPlay, 'Play');
+export const Stop = createIcon(faStop, 'Stop');
+export const Network = createIcon(faNetworkWired, 'Network');
 
 // Custom Brand Application Logo (Lightning Bolt + Star Wing Emblem)
 export const AppLogo = React.forwardRef<SVGSVGElement, React.SVGProps<SVGSVGElement>>(
