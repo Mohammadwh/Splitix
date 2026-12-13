@@ -1,5 +1,5 @@
 pkgname=splitix
-pkgver=0.3.3
+pkgver=0.3.4
 pkgrel=1
 pkgdesc='Native Linux desktop proxy client with visual per-application routing'
 arch=('x86_64')

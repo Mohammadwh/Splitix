@@ -1,4 +1,4 @@
-# Splitix for Linux — 0.3.3
+# Splitix for Linux — 0.3.4
 
 A native Linux adaptation of Byp, retaining its visual routing interface and embedded Xray core. Original Byp copyright and Business Source License 1.1 remain applicable (see LICENSE and upstream README). This is a development/testing build, not a verified production release. Obtain any required permission before distribution; do not imply that changing the name changes the license. sing-box is a separately installed distribution dependency.
 
@@ -15,6 +15,10 @@ In Split Tunnel, each active proxy appears as a separate routing destination alo
 Additional profiles are currently supported on Linux only. Existing Xray share-link profiles are converted to the supported sing-box outbound subset; unsupported or security-sensitive settings are rejected. This feature has unit/configuration coverage but live multi-upstream TUN forwarding on the user's real network must be tested before treating it as production-validated.
 
 Xray VLESS/VMess profiles from libxray may use flattened settings fields instead of vnext/users; both representations are supported. Xray network raw is treated as the default TCP transport. For REALITY, legacy publicKey and modern password public-key fields are accepted only when they decode to a valid 32-byte key; the key is normalized to sing-box raw URL-safe Base64.
+
+## Split Tunnel gateway layout (0.3.4)
+
+The visual canvas separates traffic sources from destinations: My System and configured applications stay in the left column. Only active proxy sessions are shown in the right-hand Gateways column beside Direct. Direct remains pinned at the bottom; multiple active proxy gateways occupy the scrollable area above it. The gateway list receives immediate proxy:list events, with a periodic refresh as a fallback. Saved routes pointing at a stopped proxy remain unchanged and are shown as an amber Proxy offline badge; the UI does not silently reroute traffic.
 
 ## Operating modes
 

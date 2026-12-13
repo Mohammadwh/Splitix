@@ -495,6 +495,12 @@ export default function App() {
       }
     });
 
+    // Keep Split Tunnel gateways in sync immediately when an additional proxy starts/stops.
+    const unbindProxyList = Events.On('proxy:list', (event: any) => {
+      const list = event?.data;
+      if (Array.isArray(list)) setRunningProxies(list as RunningProxyInfo[]);
+    });
+
     const unbindVpnStatus = Events.On('vpn:status', (event: any) => {
       if (event && event.data) {
         // Ignore intermediate status events while a coalesced Connect/Disconnect loop owns state
@@ -532,6 +538,7 @@ export default function App() {
       if (subAutoUpdateTimer !== null) clearTimeout(subAutoUpdateTimer);
       clearTimeout(updateCheckTimer);
       unbindPing();
+      unbindProxyList();
       unbindVpnStatus();
       unbindUpdate();
     };

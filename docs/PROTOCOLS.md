@@ -1,4 +1,4 @@
-# Native protocols — 0.3.3
+# Native protocols — 0.3.4
 
 Splitix retains Xray for existing profiles. New native profiles use the installed sing-box 1.14+ executable as a normal user. The distribution build must include the corresponding protocol feature (WireGuard, OpenVPN, OpenConnect, QUIC). This has been tested with sing-box 1.14.8 on CachyOS.
 
@@ -42,6 +42,10 @@ The current implementation uses sing-box for additional sessions. Existing Xray 
 ## Xray Multi-Proxy conversion compatibility (0.3.3)
 
 The additional-proxy converter accepts both traditional Xray VLESS/VMess settings.vnext[].users[] objects and libxray's flattened share-link representation (settings.address, port, id, and protocol-specific user fields). Xray streamSettings.network raw is the TCP alias and maps to sing-box's default TCP transport. REALITY accepts the legacy realitySettings.publicKey and the newer realitySettings.password public-key field. The key must decode to exactly 32 bytes and is normalized to sing-box raw URL-safe Base64; malformed keys are rejected. Existing Xray profiles remain unchanged for the primary Xray engine. These conversions are covered by regression tests and sing-box 1.14.8 configuration validation.
+
+## Split Tunnel gateway canvas (0.3.4)
+
+The left side contains traffic sources (My System and configured applications). The right side contains only currently running proxy gateways plus the Direct destination. Direct remains pinned below a scrollable list of active proxies. Backend proxy:list events update the canvas immediately. If a saved route references a proxy that is not running, the source badge displays Proxy offline; saved routing is not silently reassigned.
 
 ## Routing
 

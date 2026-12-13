@@ -202,8 +202,11 @@ export const SplitTab: React.FC<SplitTabProps> = React.memo(({
     if (target === 'direct') return 'Direct';
     const id = target.slice('proxy:'.length);
     const proxy = runningProxies.find((p) => p.id === id);
-    return proxy ? proxy.name : 'Unavailable proxy';
+    return proxy ? proxy.name : 'Proxy offline';
   };
+
+  const isRouteAvailable = (target: RouteTarget) =>
+    target === 'direct' || runningProxies.some((proxy) => target === ('proxy:' + proxy.id));
 
   const updateWires = useCallback(() => {
     const canvasEl = canvasRef.current;
@@ -625,10 +628,13 @@ export const SplitTab: React.FC<SplitTabProps> = React.memo(({
             <div className="shrink-0">
               <span
                 className={`text-[8px] font-mono px-1.5 py-0.5 rounded font-bold uppercase border ${
-                  systemGateway !== 'direct'
-                    ? 'bg-white text-black border-white'
-                    : 'bg-white/10 text-zinc-400 border-white/10'
+                  !isRouteAvailable(systemGateway)
+                    ? 'bg-amber-400/10 text-amber-200 border-amber-400/25'
+                    : systemGateway !== 'direct'
+                      ? 'bg-white text-black border-white'
+                      : 'bg-white/10 text-zinc-400 border-white/10'
                 }`}
+                title={!isRouteAvailable(systemGateway) ? 'This route references a proxy that is not running. Start it in Proxy Manager or choose an active gateway.' : 'Current system route'}
               >
                 {routeName(systemGateway)}
               </span>
@@ -715,10 +721,13 @@ export const SplitTab: React.FC<SplitTabProps> = React.memo(({
                     <div className="flex items-center space-x-1 shrink-0">
                       <span
                         className={`text-[7.5px] font-mono px-1 py-0.5 rounded font-bold uppercase border ${
-                          isVpn
-                            ? 'bg-white text-black border-white'
-                            : 'bg-white/10 text-zinc-400 border-white/10'
+                          !isRouteAvailable(currentRoute)
+                            ? 'bg-amber-400/10 text-amber-200 border-amber-400/25'
+                            : isVpn
+                              ? 'bg-white text-black border-white'
+                              : 'bg-white/10 text-zinc-400 border-white/10'
                         }`}
+                        title={!isRouteAvailable(currentRoute) ? 'The selected proxy is offline. Start it in Proxy Manager or drag this app to an active gateway on the right.' : 'Current application route'}
                       >
                         {routeName(currentRoute)}
                       </span>
@@ -759,53 +768,61 @@ export const SplitTab: React.FC<SplitTabProps> = React.memo(({
         {/* Center Spacer for Bezier Wires */}
         <div className="flex-1 pointer-events-none" />
 
-        {/* Right Column: one gateway per running proxy plus Direct */}
-        <div className="w-[118px] h-full flex flex-col justify-center gap-2 py-3 pr-2 z-10 shrink-0 overflow-y-auto no-scrollbar">
-          {runningProxies.map((proxy, index) => {
-            const target: RouteTarget = `proxy:${proxy.id}`;
-            const palette = ['#a398ff', '#67b7ff', '#f0abfc', '#fbbf24', '#5eead4', '#fb7185'];
-            const color = palette[index % palette.length];
-            const selectedRoute = selectedSourceId === 'system'
-              ? systemGateway
-              : selectedSourceId
-                ? (appRoutes[selectedSourceId] || (systemGateway === 'direct' ? firstProxyTarget : 'direct'))
-                : '';
-            const isSelectedGateway = selectedRoute === target;
-            return (
-              <div
-                key={proxy.id}
-                id={'node-gateway-' + proxy.id}
-                onClick={() => handleConnectToGateway(target)}
-                onMouseUp={() => handleConnectToGateway(target)}
-                className={'p-2 rounded-xl border cursor-pointer relative flex flex-col items-center text-center space-y-1 group transition-colors ' + (isSelectedGateway ? 'bg-white/[0.12] border-white/45' : 'bg-white/[0.04] border-white/10 hover:bg-white/[0.08] hover:border-white/25')}
-                title={'Route selected traffic through ' + proxy.name}
-              >
+        {/* Right Column: active proxy gateways and Direct. Proxy nodes never appear with app sources. */}
+        <div className="w-[164px] h-full flex flex-col p-2 gap-2 z-10 shrink-0 min-h-0">
+          <div className="flex items-center justify-between px-1 shrink-0">
+            <span className="text-[9px] font-semibold uppercase tracking-wider text-zinc-400">Gateways</span>
+            <span className="text-[8px] font-mono text-zinc-500">{runningProxies.length} active</span>
+          </div>
+          <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar flex flex-col justify-end gap-2">
+            {runningProxies.map((proxy, index) => {
+              const target = ('proxy:' + proxy.id) as RouteTarget;
+              const palette = ['#a398ff', '#67b7ff', '#f0abfc', '#fbbf24', '#5eead5', '#fb7185'];
+              const color = palette[index % palette.length];
+              const selectedRoute = selectedSourceId === 'system'
+                ? systemGateway
+                : selectedSourceId
+                  ? (appRoutes[selectedSourceId] || (systemGateway === 'direct' ? firstProxyTarget : 'direct'))
+                  : '';
+              const isSelectedGateway = selectedRoute === target;
+              return (
                 <div
-                  ref={(el) => { if (el) gatewayDotRefs.current.set(target, el); else gatewayDotRefs.current.delete(target); }}
-                  id={'dot-gateway-' + proxy.id}
-                  className="absolute -left-1.5 top-1/2 -translate-y-1/2 w-3 h-7 rounded-full border-2 border-[#0b0c10] shadow-md"
-                  style={{ backgroundColor: color, boxShadow: '0 0 0 2px ' + color + '55' }}
-                />
-                <div className="w-7 h-7 rounded-lg border flex items-center justify-center" style={{ color, backgroundColor: color + '18', borderColor: color + '55' }}>
-                  <Zap className="w-3.5 h-3.5" />
+                  key={proxy.id}
+                  id={'node-gateway-' + proxy.id}
+                  onClick={() => handleConnectToGateway(target)}
+                  onMouseUp={() => handleConnectToGateway(target)}
+                  className={'p-2.5 rounded-xl border cursor-pointer relative flex flex-col items-center text-center space-y-1.5 group transition-colors ' + (isSelectedGateway ? 'bg-white/[0.12] border-white/45' : 'bg-white/[0.04] border-white/10 hover:bg-white/[0.08] hover:border-white/25')}
+                  title={'Route selected traffic through ' + proxy.name + ' · SOCKS5 ' + proxy.socksPort}
+                >
+                  <div
+                    ref={(el) => { if (el) gatewayDotRefs.current.set(target, el); else gatewayDotRefs.current.delete(target); }}
+                    id={'dot-gateway-' + proxy.id}
+                    className="absolute -left-1.5 top-1/2 -translate-y-1/2 w-3 h-7 rounded-full border-2 border-[#0b0c10] shadow-md"
+                    style={{ backgroundColor: color, boxShadow: '0 0 0 2px ' + color + '55' }}
+                  />
+                  <div className="w-7 h-7 rounded-lg border flex items-center justify-center" style={{ color, backgroundColor: color + '18', borderColor: color + '55' }}>
+                    <Zap className="w-3.5 h-3.5" />
+                  </div>
+                  <div className="w-full min-w-0">
+                    <div className="text-[9.5px] font-bold text-white truncate" title={proxy.name}>{proxy.name}</div>
+                    <div className="text-[7.5px] text-zinc-400 font-mono truncate">{proxy.isDefault ? 'PRIMARY' : proxy.protocol.toUpperCase()}</div>
+                    <div className="text-[7.5px] text-emerald-300/80 font-mono truncate">SOCKS5 :{proxy.socksPort}</div>
+                  </div>
                 </div>
-                <div className="w-full min-w-0">
-                  <div className="text-[9.5px] font-bold text-white truncate" title={proxy.name}>{proxy.name}</div>
-                  <div className="text-[7.5px] text-zinc-400 font-mono truncate">SOCKS5 :{proxy.socksPort}</div>
-                </div>
+              );
+            })}
+            {runningProxies.length === 0 && (
+              <div className="rounded-xl border border-dashed border-white/10 p-2.5 text-center text-[8px] text-zinc-500">
+                No active proxies.
+                <div className="text-[7px] text-zinc-600 mt-1">Start one in Proxy Manager.</div>
               </div>
-            );
-          })}
-          {runningProxies.length === 0 && (
-            <div className="rounded-xl border border-dashed border-white/10 p-2 text-center text-[8px] text-zinc-500">
-              No active proxies. Start one in Proxy Manager.
-            </div>
-          )}
+            )}
+          </div>
           <div
             id="node-gateway-direct"
             onClick={() => handleConnectToGateway('direct')}
             onMouseUp={() => handleConnectToGateway('direct')}
-            className="p-2 rounded-xl border cursor-pointer relative bg-white/[0.03] hover:bg-white/[0.07] border-white/10 hover:border-white/25 shadow-sm flex flex-col items-center text-center space-y-1 group transition-colors"
+            className="p-2.5 rounded-xl border cursor-pointer relative bg-white/[0.03] hover:bg-white/[0.07] border-white/10 hover:border-white/25 shadow-sm flex flex-col items-center text-center space-y-1.5 group transition-colors shrink-0"
             title="Route selected traffic directly to the network"
           >
             <div

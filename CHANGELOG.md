@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.4
+
+- Clarified the Split Tunnel canvas layout: application/system sources remain on the left; only currently running proxy gateways are displayed in a dedicated right-hand Gateways column beside Direct.
+- Pinned Direct to the bottom of the gateway column while active proxy gateways occupy a scrollable area above it.
+- Increased gateway card width and added active count, protocol/primary label, and SOCKS5 port for easier identification.
+- Added immediate frontend synchronization from the backend proxy:list event when additional proxies start or stop; the existing two-second refresh remains as a fallback.
+- Replaced ambiguous Unavailable proxy badges with amber Proxy offline status and explanatory tooltips, without silently changing saved routing destinations.
+
 ## 0.3.3
 
 - Fixed Multi-Proxy conversion for Xray VLESS/VMess profiles produced by libxray's flattened settings format (address, port, id, and related fields), while retaining traditional vnext/users support.
