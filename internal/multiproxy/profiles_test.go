@@ -98,6 +98,11 @@ func TestConvertXrayProfilesForMultiProxy(t *testing.T) {
 			raw:      `{"protocol":"vless","tag":"fixture","settings":{"vnext":[{"address":"edge.example.invalid","port":443,"users":[{"id":"11111111-1111-4111-8111-111111111111","encryption":"none","flow":"xtls-rprx-vision"}]}]},"streamSettings":{"network":"tcp","security":"reality","realitySettings":{"serverName":"cdn.example.invalid","fingerprint":"chrome","publicKey":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","shortId":"a1b2"}}}`,
 		},
 		{
+			name:     "VLESS REALITY (Xray raw + password public key)",
+			protocol: "vless",
+			raw:      `{"protocol":"vless","settings":{"address":"edge.example.invalid","port":443,"id":"11111111-1111-4111-8111-111111111111","encryption":"none","flow":""},"streamSettings":{"network":"raw","security":"reality","realitySettings":{"serverName":"cdn.example.invalid","fingerprint":"chrome","password":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","shortId":"a1b2"}}}`,
+		},
+		{
 			name:          "VMess WebSocket",
 			protocol:      "vmess",
 			raw:           `{"protocol":"vmess","settings":{"vnext":[{"address":"edge.example.invalid","port":8443,"users":[{"id":"11111111-1111-4111-8111-111111111111","security":"auto","alterId":0}]}]},"streamSettings":{"network":"ws","security":"tls","tlsSettings":{"serverName":"cdn.example.invalid","alpn":["h2","http/1.1"],"fingerprint":"chrome"},"wsSettings":{"path":"/gateway","headers":{"Host":"cdn.example.invalid"}}}}`,
@@ -131,6 +136,16 @@ func TestConvertXrayProfilesForMultiProxy(t *testing.T) {
 			}
 			if err := Validate(m); err != nil {
 				t.Fatalf("converted profile failed validation: %v", err)
+			}
+			if tc.name == "VLESS REALITY (Xray raw + password public key)" {
+				tls := obj(m["tls"])
+				reality := obj(tls["reality"])
+				if str(reality, "public_key") != "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" {
+					t.Fatalf("Xray REALITY password was not normalized to sing-box public_key")
+				}
+				if m["transport"] != nil {
+					t.Fatalf("Xray raw TCP transport should use the sing-box TCP default")
+				}
 			}
 			if tc.wantTransport != "" && str(obj(m["transport"]), "type") != tc.wantTransport {
 				t.Fatalf("expected %s transport", tc.wantTransport)

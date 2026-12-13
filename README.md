@@ -14,6 +14,7 @@
 - Native Linux desktop UI with a visual application-to-VPN/direct routing canvas.
 - Nine documented VPN/proxy protocols across embedded Xray and an unprivileged sing-box engine.
 - Multi-Proxy Manager: run several saved profiles concurrently, each with its own loopback SOCKS5 and HTTP ports; starting or stopping an extra proxy does not replace the primary connection.
+- Multi-Proxy conversion compatibility for both traditional Xray VLESS/VMess outbounds and libxray flattened share-link output, including modern REALITY public-key fields and the raw TCP alias.
 - Route each application or the system default to a specific active proxy or Direct, with separate visual gateways in Split Tunnel.
 - OpenVPN for private/organizational networks: authenticated tunnel readiness does not require public Internet or public DNS access.
 - Enhanced .ovpn import, encrypted inline client-key unlocking, and user-confirmed login correction.
@@ -56,13 +57,13 @@ External key files/scripts, TAP, active compression, unsupported security polici
 
 ## Download and install
 
-The current release is **0.3.2** for **CachyOS / Arch Linux x86_64**. Native compilation and packaging have been verified on CachyOS. Other distributions have not been independently validated.
+The current release is **0.3.3** for **CachyOS / Arch Linux x86_64**. Native compilation and packaging have been verified on CachyOS. Other distributions have not been independently validated.
 
 Download the `.pkg.tar.zst` and matching `.sha256` files from [Releases](https://github.com/Mohammadwh/Splitix/releases). In the download directory:
 
 ```bash
-sha256sum -c splitix-0.3.2-1-x86_64.pkg.tar.zst.sha256
-sudo pacman -U ./splitix-0.3.2-1-x86_64.pkg.tar.zst
+sha256sum -c splitix-0.3.3-1-x86_64.pkg.tar.zst.sha256
+sudo pacman -U ./splitix-0.3.3-1-x86_64.pkg.tar.zst
 splitix
 ```
 

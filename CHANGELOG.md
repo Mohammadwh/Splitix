@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.3
+
+- Fixed Multi-Proxy conversion for Xray VLESS/VMess profiles produced by libxray's flattened settings format (address, port, id, and related fields), while retaining traditional vnext/users support.
+- Added support for Xray's raw TCP network alias by mapping it to sing-box's default TCP transport.
+- Added compatibility for modern Xray REALITY realitySettings.password public-key encoding as well as legacy publicKey; validated and normalized the 32-byte key to sing-box raw URL-safe Base64.
+- Added a regression fixture for flattened VLESS + REALITY and verified the converted configuration using sing-box 1.14.8.
+- Verified conversion of the actual saved SECUNIFY-DIRECT profile and successful sing-box check.
+
 ## 0.3.2
 
 - Added a dedicated Multi-Proxy Manager tab to start and stop additional saved profiles without replacing the primary connection.

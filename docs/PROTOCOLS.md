@@ -1,4 +1,4 @@
-# Native protocols — 0.3.2
+# Native protocols — 0.3.3
 
 Splitix retains Xray for existing profiles. New native profiles use the installed sing-box 1.14+ executable as a normal user. The distribution build must include the corresponding protocol feature (WireGuard, OpenVPN, OpenConnect, QUIC). This has been tested with sing-box 1.14.8 on CachyOS.
 
@@ -38,6 +38,10 @@ New tests cover these option groups against sing-box 1.14.8 and verify actual fo
 On Linux, the Proxies tab can start several saved profiles at once. The primary connection keeps its configured local listeners; every additional profile runs in an independent sing-box process and receives a free loopback SOCKS5/HTTP port pair. Extra profiles are not automatically used by the desktop or system: select the corresponding proxy destination for each app or the system gateway in Split Tunnel. TUN consumes the active proxy list and creates one SOCKS outbound per session. Starting/stopping an additional proxy does not replace the primary connection. TUN changes require reconnect to apply the updated list. Stopping a proxy referenced by saved routes is refused until those routes are reassigned.
 
 The current implementation uses sing-box for additional sessions. Existing Xray profiles are converted only when their outbound options are in the supported conversion subset; unsupported transports/security settings fail explicitly. Additional sessions are Linux-only in this release. Local port allocation checks the configured primary ports, stats API port, other active sessions, and bind availability. The first additional pair is normally SOCKS5 10810 / HTTP 10811 because the primary defaults already occupy 10808 / 10809.
+
+## Xray Multi-Proxy conversion compatibility (0.3.3)
+
+The additional-proxy converter accepts both traditional Xray VLESS/VMess settings.vnext[].users[] objects and libxray's flattened share-link representation (settings.address, port, id, and protocol-specific user fields). Xray streamSettings.network raw is the TCP alias and maps to sing-box's default TCP transport. REALITY accepts the legacy realitySettings.publicKey and the newer realitySettings.password public-key field. The key must decode to exactly 32 bytes and is normalized to sing-box raw URL-safe Base64; malformed keys are rejected. Existing Xray profiles remain unchanged for the primary Xray engine. These conversions are covered by regression tests and sing-box 1.14.8 configuration validation.
 
 ## Routing
 

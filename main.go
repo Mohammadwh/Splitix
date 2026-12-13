@@ -17,7 +17,7 @@ import (
 var assets embed.FS
 
 // AppVersion is the version of the application, dynamic via ldflags during release build
-var AppVersion = "0.3.2"
+var AppVersion = "0.3.3"
 
 //go:embed build/appicon.png
 var appIcon []byte

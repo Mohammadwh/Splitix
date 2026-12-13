@@ -1,6 +1,7 @@
 package multiproxy
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -55,9 +56,19 @@ func xrayTLS(stream map[string]any, security, host string) (map[string]any, erro
 		}
 		pub := xstr(src, "publicKey")
 		short := xstr(src, "shortId")
+		// Recent Xray REALITY configs use "password" for the encoded
+		// server public key; older configs and share links use "publicKey".
+		if pub == "" {
+			pub = xstr(src, "password")
+		}
 		if pub == "" {
 			return nil, errors.New("REALITY public key is missing")
 		}
+		keyBytes, err := decodeB64(pub)
+		if err != nil || len(keyBytes) != 32 {
+			return nil, errors.New("REALITY public key must be a valid 32-byte base64 key")
+		}
+		pub = base64.RawURLEncoding.EncodeToString(keyBytes)
 		if short == "" {
 			return nil, errors.New("REALITY short ID is missing")
 		}
@@ -82,7 +93,7 @@ func xrayTLS(stream map[string]any, security, host string) (map[string]any, erro
 
 func xrayTransport(stream map[string]any, network string) (map[string]any, error) {
 	switch network {
-	case "", "tcp":
+	case "", "tcp", "raw":
 		tcp := xmap(stream["tcpSettings"])
 		if tcp == nil {
 			return nil, nil
@@ -181,21 +192,35 @@ func ConvertXrayProfile(profile storage.Profile) (string, error) {
 
 	switch protocol {
 	case "vless", "vmess":
-		vnext, ok := settings["vnext"].([]any)
-		if !ok || len(vnext) != 1 {
-			return "", errors.New("Multi-Proxy supports one Xray server per outbound")
+		var server, user map[string]any
+		flattenedSettings := false
+		if rawVNext, exists := settings["vnext"]; exists {
+			vnext, ok := rawVNext.([]any)
+			if !ok || len(vnext) != 1 {
+				return "", errors.New("Multi-Proxy supports one Xray server per outbound")
+			}
+			server = xmap(vnext[0])
+			users, ok := server["users"].([]any)
+			if !ok || len(users) != 1 {
+				return "", errors.New("Multi-Proxy supports one Xray user per outbound")
+			}
+			user = xmap(users[0])
+			if err := fields(server, "address port users"); err != nil {
+				return "", err
+			}
+		} else {
+			// libxray's share-link converter emits a flattened VLESS/VMess
+			// settings object instead of Xray's traditional vnext/users shape.
+			if err := fields(settings, "address port id encryption flow security alterId"); err != nil {
+				return "", fmt.Errorf("unsupported flattened Xray settings: %w", err)
+			}
+			server, user = settings, settings
+			flattenedSettings = true
 		}
-		server := xmap(vnext[0])
-		users, ok := server["users"].([]any)
-		if !ok || len(users) != 1 {
-			return "", errors.New("Multi-Proxy supports one Xray user per outbound")
-		}
-		user := xmap(users[0])
-		if err := fields(server, "address port users"); err != nil {
-			return "", err
-		}
-		if err := fields(user, "id encryption flow security alterId"); err != nil {
-			return "", err
+		if !flattenedSettings {
+			if err := fields(user, "id encryption flow security alterId"); err != nil {
+				return "", err
+			}
 		}
 		host := xstr(server, "address")
 		port := xint(server["port"])
@@ -277,7 +302,7 @@ func ConvertXrayProfile(profile storage.Profile) (string, error) {
 		}
 	}
 	if src := xmap(stream["realitySettings"]); src != nil {
-		if err := fields(src, "serverName fingerprint publicKey shortId spiderX"); err != nil {
+		if err := fields(src, "serverName fingerprint publicKey password shortId spiderX"); err != nil {
 			return "", err
 		}
 	}
